@@ -396,6 +396,21 @@ describe('LocalVault', () => {
 	});
 
 	describe('applyChanges', () => {
+		it('refuses to write or delete paths that leave the vault', async () => {
+			mockVault.getAbstractFileByPath.mockReturnValue(null);
+			const localVault = new LocalVault(mockVault as any as Vault);
+
+			const results = await localVault.applyChanges(
+				[{ path: '../outside.md', content: FileContent.fromPlainText('x') }],
+				['/etc/outside.md']
+			);
+
+			expect(mockVault.create).not.toHaveBeenCalled();
+			expect(mockVault.adapter.write).not.toHaveBeenCalled();
+			expect(mockVault.adapter.remove).not.toHaveBeenCalled();
+			expect(results).toEqual({ changes: [], newBaselineStates: expect.any(Promise), failedPaths: ['../outside.md', '/etc/outside.md'] });
+		});
+
 		it('should apply multiple writes and deletes', async () => {
 			const existingFile = StubTFile.ofPath('existing.md');
 			const fileToDelete = StubTFile.ofPath('delete.md');
