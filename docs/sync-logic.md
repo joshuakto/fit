@@ -250,7 +250,7 @@ For example, if a local deletion happens while `localShas` has been lost, both t
 
 FIT implements three layers of path filtering:
 
-Before any of them, every remote path is checked when the remote tree is read: an empty or absolute path, a drive letter, an empty segment, or a segment made only of dots and spaces, such as `..` or `.. ` (with `/` or `\` as the separator) makes the whole read fail, so nothing is written or deleted locally that sync. This matters mostly with encryption on, where GitHub only validates the encrypted form and `decryptPath()` returns whatever plaintext a password holder pushed (#461). See `unsafeRemotePathReason()` in [`src/util/filePath.ts`](../src/util/filePath.ts).
+Before any of them, `isSafeRemotePath()` refuses remote paths that are absolute or contain `..` segments, so a remote path can't write or delete outside the vault (#461).
 
 ### 1. Protected Paths (`shouldSyncPath`) - Default Excluded
 
@@ -400,7 +400,6 @@ is detection-only: logged, never read or written. See [Explain Sync Status](#exp
 - [`GitignoreFilter`](../src/util/gitignore.ts) - User-defined exclusions (local only)
 - [`FitSync.sync()`](../src/fitSync.ts) - Filters local changes before sync
 - [`FitSync.applyRemoteChanges()`](../src/fitSync.ts) - Handles remote protected/hidden files with safety checks
-- [`unsafeRemotePathReason()`](../src/util/filePath.ts) - Refuses remote paths that would leave the vault (checked in `RemoteGitHubVault` when the tree is read)
 
 **Decision flow (local files):**
 ```mermaid

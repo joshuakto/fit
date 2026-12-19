@@ -13,7 +13,7 @@ import { ApplyChangesResult, IRemoteVault, VaultError, VaultReadResult } from ".
 import { FileChange, FileStates } from "./util/changeTracking";
 import { BlobSha, CommitSha, EMPTY_TREE_SHA, TreeSha } from "./util/hashing";
 import { Content, FileContent } from "./util/contentEncoding";
-import { detectNormalizationIssues, unsafeRemotePathReason } from "./util/filePath";
+import { detectNormalizationIssues, isSafeRemotePath } from "./util/filePath";
 import { withSlowOperationMonitoring } from "./util/asyncMonitoring";
 import { fitLogger } from "./logger";
 import { detectSuspiciousCorrespondence } from "./util/pathPattern";
@@ -947,10 +947,7 @@ export class RemoteGitHubVault implements IRemoteVault {
 						path = await Encryption.decryptPath(path);
 					}
 					// Refuse paths that would leave the vault before they reach any local write/delete (#461)
-					const unsafeReason = unsafeRemotePathReason(path);
-					if (unsafeReason) {
-						throw new Error(`Refusing unsafe remote path (${unsafeReason})`);
-					}
+					if (!isSafeRemotePath(path)) throw new Error('Refusing remote path outside the vault');
 					// TODO: Should this notice if there's a collision overwriting same path?
 					state[path] = node.sha;
 					if (node.mode === "120000") symlinkPaths.add(path);

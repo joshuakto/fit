@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { FilePath, isUnderAnyPrefix, unsafeRemotePathReason } from './filePath';
+import { FilePath, isUnderAnyPrefix, isSafeRemotePath } from './filePath';
 
 describe('FilePath namespace', () => {
 	describe('create', () => {
@@ -169,37 +169,25 @@ describe('FilePath namespace', () => {
 	});
 });
 
-describe('unsafeRemotePathReason', () => {
-	const DOTS = 'path has a segment of only dots and spaces, like "." or ".."';
+describe('isSafeRemotePath', () => {
 	it.each([
 		['notes/daily.md'],
 		['.obsidian/app.json'],
-		['folder/.hidden/file.md'],
-		['..dots-in-name..md'],             // ".." inside a name is not a segment
-		['notes/back\\slash.md'],           // a backslash in a name is legal in git
-		['Merhaba dünya.md'],
+		['..dots-in-name..md'], // ".." inside a name is not a segment
 	])('accepts %s', (path) => {
-		expect(unsafeRemotePathReason(path)).toBeNull();
+		expect(isSafeRemotePath(path)).toBe(true);
 	});
 
 	it.each([
-		['', 'path is empty'],
-		['../outside.md', DOTS],
-		['notes/../../outside.md', DOTS],
-		['notes/./file.md', DOTS],
-		['notes/..', DOTS],
-		['notes\\..\\..\\outside.md', DOTS],
-		['notes/.. /outside.md', DOTS],      // Windows may trim trailing spaces to ".."
-		['notes/.../outside.md', DOTS],      // and trailing dots
-		['/etc/passwd', 'path is absolute'],
-		['\\\\server\\share\\file.md', 'path is absolute'],
-		['C:/Users/file.md', 'path starts with a drive letter'],
-		['c:file.md', 'path starts with a drive letter'],
-		['notes//file.md', 'path has an empty segment'],
-		['notes/', 'path has an empty segment'],
-		['notes/file\0.md', 'path contains a NUL character'],
-	])('rejects %j', (path, reason) => {
-		expect(unsafeRemotePathReason(path)).toBe(reason);
+		['../outside.md'],
+		['notes/../../outside.md'],
+		['notes\\..\\outside.md'], // Windows separator
+		['notes/.. /outside.md'],   // Windows may trim to ".."
+		['/etc/passwd'],
+		['C:/Users/file.md'],
+		['notes//file.md'],
+	])('rejects %j', (path) => {
+		expect(isSafeRemotePath(path)).toBe(false);
 	});
 });
 

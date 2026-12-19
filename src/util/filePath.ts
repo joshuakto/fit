@@ -55,29 +55,18 @@ export function isUnderPrefix(path: string, prefix: string): boolean {
 }
 
 /**
- * Why a path from the remote can't be used as a vault-relative path, or null if it can.
+ * Whether a path from the remote is safe to use as a vault-relative path (#461).
  *
- * Remote paths reach LocalVault writes and deletes as-is, so one that is absolute or climbs
- * with `..` could touch files outside the vault (#461). GitHub refuses such tree entries, but
- * an encrypted path is only checked by GitHub in its encrypted form, so whatever plaintext a
- * collaborator encrypted comes back from decryptPath() unchecked. Older Obsidian builds join
- * `..` without complaint; newer ones throw, but FIT shouldn't depend on that.
+ * Remote paths reach LocalVault writes and deletes as-is. GitHub refuses `..` tree entries, but
+ * with encryption on it only sees the encrypted form, so decryptPath() can return an absolute
+ * or `..` path. Some Obsidian builds join those without complaint, so FIT checks itself.
  *
- * `\` is treated as a separator only to find `.`/`..` segments and drive roots (Windows reads
- * it as one), so ordinary file names that contain a backslash still pass. A segment made only
- * of dots and spaces is refused too, since Windows may trim it down to `..`.
+ * `\` counts as a separator here (Windows), and a segment of only dots and spaces is refused
+ * because Windows may trim it down to `..`.
  */
-export function unsafeRemotePathReason(path: string): string | null {
-	if (path === '') return 'path is empty';
-	if (path.includes('\0')) return 'path contains a NUL character';
-	if (path.startsWith('/') || path.startsWith('\\')) return 'path is absolute';
-	if (/^[A-Za-z]:/.test(path)) return 'path starts with a drive letter';
-	if (path.split('/').some(segment => segment === '')) return 'path has an empty segment';
-	// Windows can drop trailing dots and spaces from a segment, so ".. " or "..." may act as ".."
-	if (path.split(/[/\\]/).some(segment => /^[. ]+$/.test(segment))) {
-		return 'path has a segment of only dots and spaces, like "." or ".."';
-	}
-	return null;
+export function isSafeRemotePath(path: string): boolean {
+	if (path.startsWith('/') || path.startsWith('\\') || /^[A-Za-z]:/.test(path)) return false;
+	return !path.split(/[/\\]/).some(segment => segment === '' || /^[. ]+$/.test(segment));
 }
 
 /**

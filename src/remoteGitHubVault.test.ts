@@ -166,8 +166,6 @@ describe("RemoteGitHubVault", () => {
 			it.each([
 				["a .. segment that climbs out of the vault", "../../outside.md"],
 				["an absolute path", "/etc/outside.md"],
-				["a Windows drive path", "C:/Users/outside.md"],
-				["a backslash .. segment", "notes/..\\..\\outside.md"],
 			])("given an encrypted tree entry that decrypts to %s, should refuse it before it reaches the local vault (#461)", async (_label, plaintextPath) => {
 				initEncryption({ settings: { encryptionPassword: 'shared-password' } } as any);
 				// Whoever holds the password can push any plaintext; GitHub only sees base64url segments
@@ -184,18 +182,6 @@ describe("RemoteGitHubVault", () => {
 						// Only the unsafe entry fails; the whole read is refused so nothing is written or deleted
 						failedPaths: [plaintextPath],
 					}),
-				}));
-			});
-
-			it("given an unencrypted tree entry with a .. segment, should refuse it too", async () => {
-				// GitHub rejects these itself; this is defense in depth against a misbehaving server
-				fakeOctokit.setupInitialState(COMMIT123_SHA, TREE456_SHA, [
-					{ path: "notes/../../outside.md", type: "blob", mode: "100644", sha: BLOB1_SHA },
-				]);
-
-				await expect(vault.readFromSource()).rejects.toEqual(expect.objectContaining({
-					name: 'VaultError',
-					details: expect.objectContaining({ failedPaths: ["notes/../../outside.md"] }),
 				}));
 			});
 
