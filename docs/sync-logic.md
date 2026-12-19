@@ -250,7 +250,7 @@ For example, if a local deletion happens while `localShas` has been lost, both t
 
 FIT implements three layers of path filtering:
 
-Before any of them, every remote path is checked when the remote tree is read: an empty or absolute path, a drive letter, an empty segment, or a `.`/`..` segment (with `/` or `\` as the separator) makes the whole read fail, so nothing is written or deleted locally that sync. This matters mostly with encryption on, where GitHub only validates the encrypted form and `decryptPath()` returns whatever plaintext a password holder pushed (#461). See `unsafeRemotePathReason()` in [`src/util/filePath.ts`](../src/util/filePath.ts).
+Before any of them, every remote path is checked when the remote tree is read: an empty or absolute path, a drive letter, an empty segment, or a segment made only of dots and spaces, such as `..` or `.. ` (with `/` or `\` as the separator) makes the whole read fail, so nothing is written or deleted locally that sync. This matters mostly with encryption on, where GitHub only validates the encrypted form and `decryptPath()` returns whatever plaintext a password holder pushed (#461). See `unsafeRemotePathReason()` in [`src/util/filePath.ts`](../src/util/filePath.ts).
 
 ### 1. Protected Paths (`shouldSyncPath`) - Default Excluded
 

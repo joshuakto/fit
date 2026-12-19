@@ -64,7 +64,8 @@ export function isUnderPrefix(path: string, prefix: string): boolean {
  * `..` without complaint; newer ones throw, but FIT shouldn't depend on that.
  *
  * `\` is treated as a separator only to find `.`/`..` segments and drive roots (Windows reads
- * it as one), so ordinary file names that contain a backslash still pass.
+ * it as one), so ordinary file names that contain a backslash still pass. A segment made only
+ * of dots and spaces is refused too, since Windows may trim it down to `..`.
  */
 export function unsafeRemotePathReason(path: string): string | null {
 	if (path === '') return 'path is empty';
@@ -72,8 +73,9 @@ export function unsafeRemotePathReason(path: string): string | null {
 	if (path.startsWith('/') || path.startsWith('\\')) return 'path is absolute';
 	if (/^[A-Za-z]:/.test(path)) return 'path starts with a drive letter';
 	if (path.split('/').some(segment => segment === '')) return 'path has an empty segment';
-	if (path.split(/[/\\]/).some(segment => segment === '.' || segment === '..')) {
-		return 'path has a "." or ".." segment';
+	// Windows can drop trailing dots and spaces from a segment, so ".. " or "..." may act as ".."
+	if (path.split(/[/\\]/).some(segment => /^[. ]+$/.test(segment))) {
+		return 'path has a segment of only dots and spaces, like "." or ".."';
 	}
 	return null;
 }

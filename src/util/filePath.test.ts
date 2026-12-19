@@ -170,6 +170,7 @@ describe('FilePath namespace', () => {
 });
 
 describe('unsafeRemotePathReason', () => {
+	const DOTS = 'path has a segment of only dots and spaces, like "." or ".."';
 	it.each([
 		['notes/daily.md'],
 		['.obsidian/app.json'],
@@ -183,11 +184,13 @@ describe('unsafeRemotePathReason', () => {
 
 	it.each([
 		['', 'path is empty'],
-		['../outside.md', 'path has a "." or ".." segment'],
-		['notes/../../outside.md', 'path has a "." or ".." segment'],
-		['notes/./file.md', 'path has a "." or ".." segment'],
-		['notes/..', 'path has a "." or ".." segment'],
-		['notes\\..\\..\\outside.md', 'path has a "." or ".." segment'],
+		['../outside.md', DOTS],
+		['notes/../../outside.md', DOTS],
+		['notes/./file.md', DOTS],
+		['notes/..', DOTS],
+		['notes\\..\\..\\outside.md', DOTS],
+		['notes/.. /outside.md', DOTS],      // Windows may trim trailing spaces to ".."
+		['notes/.../outside.md', DOTS],      // and trailing dots
 		['/etc/passwd', 'path is absolute'],
 		['\\\\server\\share\\file.md', 'path is absolute'],
 		['C:/Users/file.md', 'path starts with a drive letter'],
