@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { FilePath, isUnderAnyPrefix } from './filePath';
+import { FilePath, isUnderAnyPrefix, unsafeRemotePathReason } from './filePath';
 
 describe('FilePath namespace', () => {
 	describe('create', () => {
@@ -166,6 +166,37 @@ describe('FilePath namespace', () => {
 			// const path: FilePath = 'file.md'; // ❌ TypeScript error
 			// const path: FilePath = FilePath.create('file.md'); // ✅ Correct
 		});
+	});
+});
+
+describe('unsafeRemotePathReason', () => {
+	it.each([
+		['notes/daily.md'],
+		['.obsidian/app.json'],
+		['folder/.hidden/file.md'],
+		['..dots-in-name..md'],             // ".." inside a name is not a segment
+		['notes/back\\slash.md'],           // a backslash in a name is legal in git
+		['Merhaba dünya.md'],
+	])('accepts %s', (path) => {
+		expect(unsafeRemotePathReason(path)).toBeNull();
+	});
+
+	it.each([
+		['', 'path is empty'],
+		['../outside.md', 'path has a "." or ".." segment'],
+		['notes/../../outside.md', 'path has a "." or ".." segment'],
+		['notes/./file.md', 'path has a "." or ".." segment'],
+		['notes/..', 'path has a "." or ".." segment'],
+		['notes\\..\\..\\outside.md', 'path has a "." or ".." segment'],
+		['/etc/passwd', 'path is absolute'],
+		['\\\\server\\share\\file.md', 'path is absolute'],
+		['C:/Users/file.md', 'path starts with a drive letter'],
+		['c:file.md', 'path starts with a drive letter'],
+		['notes//file.md', 'path has an empty segment'],
+		['notes/', 'path has an empty segment'],
+		['notes/file\0.md', 'path contains a NUL character'],
+	])('rejects %j', (path, reason) => {
+		expect(unsafeRemotePathReason(path)).toBe(reason);
 	});
 });
 

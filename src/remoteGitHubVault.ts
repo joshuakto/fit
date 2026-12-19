@@ -13,7 +13,7 @@ import { ApplyChangesResult, IRemoteVault, VaultError, VaultReadResult } from ".
 import { FileChange, FileStates } from "./util/changeTracking";
 import { BlobSha, CommitSha, EMPTY_TREE_SHA, TreeSha } from "./util/hashing";
 import { Content, FileContent } from "./util/contentEncoding";
-import { detectNormalizationIssues } from "./util/filePath";
+import { detectNormalizationIssues, unsafeRemotePathReason } from "./util/filePath";
 import { withSlowOperationMonitoring } from "./util/asyncMonitoring";
 import { fitLogger } from "./logger";
 import { detectSuspiciousCorrespondence } from "./util/pathPattern";
@@ -945,6 +945,11 @@ export class RemoteGitHubVault implements IRemoteVault {
 				try {
 					if (Encryption.isEnabled()) {
 						path = await Encryption.decryptPath(path);
+					}
+					// Refuse paths that would leave the vault before they reach any local write/delete (#461)
+					const unsafeReason = unsafeRemotePathReason(path);
+					if (unsafeReason) {
+						throw new Error(`Refusing unsafe remote path (${unsafeReason})`);
 					}
 					// TODO: Should this notice if there's a collision overwriting same path?
 					state[path] = node.sha;
