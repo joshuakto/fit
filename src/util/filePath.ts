@@ -65,6 +65,7 @@ export function isUnderPrefix(path: string, prefix: string): boolean {
  * because Windows may trim it down to `..`.
  */
 export function isSafeRemotePath(path: string): boolean {
+	if (path.includes('\0')) return false; // a NUL-terminated sink would cut "..\0" down to ".."
 	if (path.startsWith('/') || path.startsWith('\\') || /^[A-Za-z]:/.test(path)) return false;
 	return !path.split(/[/\\]/).some(segment => segment === '' || /^[. ]+$/.test(segment));
 }

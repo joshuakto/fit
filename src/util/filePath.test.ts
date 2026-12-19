@@ -186,6 +186,7 @@ describe('isSafeRemotePath', () => {
 		['/etc/passwd'],
 		['C:/Users/file.md'],
 		['notes//file.md'],
+		['notes/..\0'],             // NUL can truncate this to ".."
 	])('rejects %j', (path) => {
 		expect(isSafeRemotePath(path)).toBe(false);
 	});
