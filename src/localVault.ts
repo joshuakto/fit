@@ -12,7 +12,7 @@ import { fitLogger } from "./logger";
 import { Base64Content, FileContent } from "./util/contentEncoding";
 import { contentToArrayBuffer, readFileContent } from "./util/obsidianHelpers";
 import { BlobSha, computeGitBlobSha, computeSha1 } from "./util/hashing";
-import { FilePath, detectNormalizationIssues } from "./util/filePath";
+import { FilePath, detectNormalizationIssues, isSafeRemotePath } from "./util/filePath";
 import { withSlowOperationMonitoring } from "./util/asyncMonitoring";
 import { findSuspiciousCorrespondences } from "./util/pathPattern";
 import { GitignoreFilter } from "./util/gitignore";
@@ -192,6 +192,14 @@ function partition<T>(items: T[], predicate: (item: T) => boolean): [T[], T[]] {
 	const rest: T[] = [];
 	for (const item of items) (predicate(item) ? matched : rest).push(item);
 	return [matched, rest];
+}
+
+/**
+ * Every local write/delete funnels through here so a path that leaves the vault is refused at the
+ * sink, whichever code path produced it. Lint bans vault/adapter mutations outside this file.
+ */
+function assertInsideVault(path: string): void {
+	if (!isSafeRemotePath(path)) throw new Error(`Refusing to touch a path outside the vault: ${path}`);
 }
 
 /**
@@ -616,6 +624,7 @@ export class LocalVault implements IVault<"local"> {
 		shaPath?: string
 	): Promise<{ change: FileChange; shaPromise: Promise<BlobSha> | null }> {
 		try {
+			assertInsideVault(path);
 			const file = this.vault.getAbstractFileByPath(path);
 			const rawContent = originalContent.toRaw();
 			const isPlaintext = rawContent.encoding === 'plaintext';
@@ -710,6 +719,7 @@ export class LocalVault implements IVault<"local"> {
 	 */
 	private async deleteFile(path: string): Promise<FileChange> {
 		try {
+			assertInsideVault(path);
 			const file = this.vault.getAbstractFileByPath(path);
 			if (file && file instanceof TFile) {
 				// File is in vault index - use standard deletion
