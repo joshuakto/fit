@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { FilePath, isUnderAnyPrefix } from './filePath';
+import { FilePath, isUnderAnyPrefix, isSafeRemotePath } from './filePath';
 
 describe('FilePath namespace', () => {
 	describe('create', () => {
@@ -166,6 +166,29 @@ describe('FilePath namespace', () => {
 			// const path: FilePath = 'file.md'; // ❌ TypeScript error
 			// const path: FilePath = FilePath.create('file.md'); // ✅ Correct
 		});
+	});
+});
+
+describe('isSafeRemotePath', () => {
+	it.each([
+		['notes/daily.md'],
+		['.obsidian/app.json'],
+		['..dots-in-name..md'], // ".." inside a name is not a segment
+	])('accepts %s', (path) => {
+		expect(isSafeRemotePath(path)).toBe(true);
+	});
+
+	it.each([
+		['../outside.md'],
+		['notes/../../outside.md'],
+		['notes\\..\\outside.md'], // Windows separator
+		['notes/.. /outside.md'],   // Windows may trim to ".."
+		['/etc/passwd'],
+		['C:/Users/file.md'],
+		['notes//file.md'],
+		['notes/..\0'],             // NUL can truncate this to ".."
+	])('rejects %j', (path) => {
+		expect(isSafeRemotePath(path)).toBe(false);
 	});
 });
 

@@ -250,6 +250,8 @@ For example, if a local deletion happens while `localShas` has been lost, both t
 
 FIT implements three layers of path filtering:
 
+Before any of them, `isSafeRemotePath()` refuses remote paths that are absolute or contain `..` segments, so a remote path can't write or delete outside the vault (#461).
+
 ### 1. Protected Paths (`shouldSyncPath`) - Default Excluded
 
 - **Filtered by:** `Fit.shouldSyncPath()`

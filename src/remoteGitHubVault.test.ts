@@ -44,6 +44,7 @@ describe("RemoteGitHubVault", () => {
 	});
 
 	afterEach(() => {
+		Encryption.clearCache();
 		__setMockOctokitInstance(null);
 		vi.restoreAllMocks();
 	});
@@ -160,6 +161,28 @@ describe("RemoteGitHubVault", () => {
 					expect.stringContaining('1 remote symlink(s) (mode 120000) are synced as regular files'),
 					{ paths: ["link.md"] }
 				);
+			});
+
+			it.each([
+				["a .. segment that climbs out of the vault", "../../outside.md"],
+				["an absolute path", "/etc/outside.md"],
+			])("given an encrypted tree entry that decrypts to %s, should refuse it before it reaches the local vault (#461)", async (_label, plaintextPath) => {
+				initEncryption({ settings: { encryptionPassword: 'shared-password' } } as any);
+				// Whoever holds the password can push any plaintext; GitHub only sees base64url segments
+				fakeOctokit.setupInitialState(COMMIT123_SHA, TREE456_SHA, [
+					{ path: await Encryption.encryptPath("safe.md"), type: "blob", mode: "100644", sha: BLOB1_SHA },
+					{ path: await Encryption.encryptPath(plaintextPath), type: "blob", mode: "100644", sha: BLOB2_SHA },
+				]);
+
+				const read = vault.readFromSource();
+
+				await expect(read).rejects.toEqual(expect.objectContaining({
+					name: 'VaultError',
+					details: expect.objectContaining({
+						// Only the unsafe entry fails; the whole read is refused so nothing is written or deleted
+						failedPaths: [plaintextPath],
+					}),
+				}));
 			});
 
 			it("should not wrap missing-global errors as network errors", async () => {

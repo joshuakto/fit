@@ -55,6 +55,22 @@ export function isUnderPrefix(path: string, prefix: string): boolean {
 }
 
 /**
+ * Whether a path from the remote is safe to use as a vault-relative path (#461).
+ *
+ * Remote paths reach LocalVault writes and deletes as-is. GitHub refuses `..` tree entries, but
+ * with encryption on it only sees the encrypted form, so decryptPath() can return an absolute
+ * or `..` path. Some Obsidian builds join those without complaint, so FIT checks itself.
+ *
+ * `\` counts as a separator here (Windows), and a segment of only dots and spaces is refused
+ * because Windows may trim it down to `..`.
+ */
+export function isSafeRemotePath(path: string): boolean {
+	if (path.includes('\0')) return false; // a NUL-terminated sink would cut "..\0" down to ".."
+	if (path.startsWith('/') || path.startsWith('\\') || /^[A-Za-z]:/.test(path)) return false;
+	return !path.split(/[/\\]/).some(segment => segment === '' || /^[. ]+$/.test(segment));
+}
+
+/**
  * Branded type for normalized file paths
  * Always in NFC (composed) Unicode normalization form
  * Always uses forward slashes as path separator
