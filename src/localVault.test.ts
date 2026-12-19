@@ -408,7 +408,7 @@ describe('LocalVault', () => {
 			expect(mockVault.create).not.toHaveBeenCalled();
 			expect(mockVault.adapter.write).not.toHaveBeenCalled();
 			expect(mockVault.adapter.remove).not.toHaveBeenCalled();
-			expect(results.changes).toEqual([]);
+			expect(results).toEqual({ changes: [], newBaselineStates: expect.any(Promise), failedPaths: ['../outside.md', '/etc/outside.md'] });
 		});
 
 		it('should apply multiple writes and deletes', async () => {

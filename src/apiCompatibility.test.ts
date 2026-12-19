@@ -43,6 +43,9 @@ describe('mobile API compatibility: ESLint', () => {
 		['spreading a typed array into String.fromCharCode', 'String.fromCharCode(...new Uint8Array(buf));'],
 		['vault.read() on a binary-capable file', 'async function f(vault, file) { return vault.read(file); }'],
 		['this.app.vault.read() on a binary-capable file', 'class A { async f(file) { return this.app.vault.read(file); } }'],
+		['vault.adapter.write() outside LocalVault', 'async function f(vault, path) { await vault.adapter.write(path, "x"); }'],
+		['this.app.vault.adapter.rename() outside LocalVault', 'class A { async f(a, b) { await this.app.vault.adapter.rename(a, b); } }'],
+		['vault.delete() outside LocalVault', 'async function f(vault, file) { await vault.delete(file); }'],
 	])('reports %s', async (_label, code) => {
 		expect(await lintPluginSource(code)).not.toEqual([]);
 	});
@@ -52,6 +55,7 @@ describe('mobile API compatibility: ESLint', () => {
 		['String.fromCharCode on single bytes', 'Array.from(bytes, b => String.fromCharCode(b)).join("");'],
 		['vault.readBinary()', 'async function f(vault, file) { return vault.readBinary(file); }'],
 		['adapter.read() for a path outside the index', 'async function f(vault) { return vault.adapter.read(".hidden"); }'],
+		['adapter.exists() and stat() outside LocalVault', 'async function f(vault, p) { return [await vault.adapter.exists(p), await vault.adapter.stat(p)]; }'],
 		['a static import from a package', 'import { Notice } from "obsidian";'],
 		['a dynamic import of a local module', 'async function f() { return import("./logger"); }'],
 	])('allows %s', async (_label, code) => {
