@@ -18,6 +18,7 @@ import { findSuspiciousCorrespondences } from "./util/pathPattern";
 import { GitignoreFilter } from "./util/gitignore";
 import { LocalPathRead, readLocalPath } from "./util/readLocalPath";
 import { isPluginNodeModulesRoot } from "./util/protectedPaths";
+import { MoveEntry } from "./util/moveLog";
 
 /**
  * Helper to process Promise.allSettled results and collect failures
@@ -732,6 +733,18 @@ export class LocalVault implements IVault<"local"> {
 			}
 			const message = error instanceof Error ? error.message : `Failed to delete file: ${String(error)}`;
 			throw VaultError.filesystem(message, { originalError: error });
+		}
+	}
+
+	/**
+	 * Replay renames recorded on another device. Moves whose source is missing locally are skipped.
+	 */
+	async applyMoves(moves: MoveEntry[]): Promise<void> {
+		for (const { from, to } of moves) {
+			if (!(await this.vault.adapter.exists(from))) continue;
+			const parent = to.split('/').slice(0, -1).join('/');
+			if (parent) await this.vault.adapter.mkdir(parent);
+			await this.vault.adapter.rename(from, to);
 		}
 	}
 

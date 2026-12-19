@@ -1319,6 +1319,10 @@ mobile where there's no other error surface.
 ❌ [FitSync] Sync failed: { "errorType": "network", "message": "Couldn't reach GitHub API" }
 ```
 
+## Move log
+
+When the remote contains `.fit-moves.json`, its `from`/`to` pairs are replayed locally after the remote changes are applied, so a note moved on one device is renamed on the others instead of being re-added.
+
 ## Further Reading
 
 - [Architecture Overview](./architecture.md) - High-level system design

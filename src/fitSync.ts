@@ -7,6 +7,7 @@ import { fitLogger } from "./logger";
 import { ApplyChangesResult, VaultError } from "./vault";
 import { Base64Content, FileContent } from "./util/contentEncoding";
 import { detectNormalizationMismatches } from "./util/filePath";
+import { MOVE_LOG_PATH, parseMoveLog } from "./util/moveLog";
 import { BlobSha, CommitSha, computeGitBlobSha } from "./util/hashing";
 import { LocalVault } from "./localVault";
 import * as Encryption from "./encryption";
@@ -700,6 +701,11 @@ export class FitSync implements IFitSync {
 
 		// Apply changes with clashPaths to write unsafe/clash paths to _fit/
 		const result = await this.fit.localVault.applyChanges(addToLocal, deleteFromLocal, { clashPaths });
+
+		if (addToLocal.some(change => change.path === MOVE_LOG_PATH)) {
+			const moveLog = await this.fit.remoteVault.readFileContent(MOVE_LOG_PATH);
+			await this.fit.localVault.applyMoves(parseMoveLog(moveLog.toPlainText()));
+		}
 
 		// Show user warning if encoding issues detected
 		if (result.userWarning) {
