@@ -152,7 +152,7 @@ jobs:
           key: avd-${{ matrix.android-api-level }}-${{ matrix.android-profile }}
 
       - name: Run Android tests
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           force-avd-creation: false
           avd-name: obsidian_test
@@ -227,6 +227,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check all tests passed
-        uses: re-actors/alls-green@release/v1
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # release/v1
         with:
           jobs: ${{ toJSON(needs) }}
