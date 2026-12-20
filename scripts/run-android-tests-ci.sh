@@ -42,7 +42,7 @@ start_appium() {
     APPIUM_PID=$!
     local i=0
     while [ "$i" -lt 30 ]; do
-        if curl -sf http://localhost:4723/status > /dev/null 2>&1; then
+        if curl -sf --max-time 1 --connect-timeout 1 http://localhost:4723/status > /dev/null 2>&1; then
             log "Appium ready after $((i * 2)) seconds"
             return 0
         fi
@@ -106,7 +106,7 @@ while [ "$attempt" -le "$MAX_SETUP_ATTEMPTS" ]; do
     kill "$APPIUM_PID" 2>/dev/null || true
     # Wait for port 4723 to be released so a retry can't attach to the dying server.
     w=0
-    while curl -sf http://localhost:4723/status > /dev/null 2>&1; do
+    while curl -sf --max-time 1 --connect-timeout 1 http://localhost:4723/status > /dev/null 2>&1; do
         w=$((w + 1))
         [ "$w" -eq 10 ] && kill -9 "$APPIUM_PID" 2>/dev/null
         [ "$w" -ge 30 ] && break
