@@ -1082,6 +1082,14 @@ lastFetchedRemoteShas = {
 
 **Handling:** Sync fails gracefully, user can retry
 
+**Remote head moves between fetch and push (baseline must not absorb it):**
+
+`RemoteGitHubVault.applyChanges` re-reads the remote head itself, so the commit it builds (and the tree it returns as `newState`) sits on top of whatever is on the remote *now*, which can include files another device pushed after this sync fetched the remote tree. Fit therefore does **not** persist `newState` wholesale as `lastFetchedRemoteShas`. After a push the baseline is the remote tree this sync actually fetched, plus only the paths this push changed (`executeSync`).
+
+Why: a file in `lastFetchedRemoteShas` is treated as "already fetched". If a concurrently added file (say `Now.md`) were recorded without being pulled, later syncs would see its remote SHA unchanged, find no local baseline and no local file (so no local deletion either), and never fetch it. Nothing would be logged. With the narrower baseline it shows up as a remote ADDED on the next sync and is pulled normally.
+
+Known remaining gap: if the other device edited a path this sync also pushes, the push is built from the newer head and overwrites that edit without a clash.
+
 ### Network Interruption
 
 **Scenario:** Network drops during sync
