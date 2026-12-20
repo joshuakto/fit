@@ -2881,6 +2881,29 @@ describe('FitSync', () => {
 		});
 	});
 
+	describe('Remote file added by another device between fetch and push', () => {
+		it('pulls the file on the next sync instead of recording it as already fetched', async () => {
+			const fitSync = createFitSync();
+			await localVault.setFile('a.md', 'a');
+			await remoteVault.setFile('a.md', 'a');
+			await syncAndHandleResult(fitSync, createMockNotice());
+
+			// Local edit forces a push. Right as the push starts, another device lands Now.md
+			// on the remote, after this sync already fetched the remote tree.
+			await localVault.setFile('a.md', 'a edited');
+			remoteVault.onceBeforeApplyChanges = () => remoteVault.setFile('Now.md', 'from other device');
+			await syncAndHandleResult(fitSync, createMockNotice());
+
+			// The push must not mark Now.md as fetched: it was never pulled.
+			expect(localStoreState.lastFetchedRemoteShas['Now.md']).toBeUndefined();
+
+			// The next sync pulls it.
+			await syncAndHandleResult(fitSync, createMockNotice());
+			expect(await localVault.readFromSource()).toMatchObject({ state: expect.objectContaining({ 'Now.md': expect.any(String) }) });
+			expect(localStoreState.localShas['Now.md']).toBeDefined();
+		});
+	});
+
 	describe('Only Commit SHA Changed', () => {
 		it('should update commit SHA when remote commit changes but no tracked files changed', async () => {
 			// Arrange - Set up initial synced state

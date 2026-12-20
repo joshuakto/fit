@@ -126,6 +126,7 @@ This enables future syncs to compare current local SHA vs baseline to determine 
 Each file path has a **baseline** SHA in `localShas` (local) and `lastFetchedRemoteShas` (remote). A baseline entry for `path` means: *this was the confirmed state of the file after the last successful sync.* Change detection works by comparing the current scanned state against the baseline.
 
 - Baselines are updated only on successful sync completion. A failed sync leaves them unchanged, so the next sync re-detects all accumulated changes.
+- The remote baseline only ever contains remote state this sync actually fetched, plus what its own push wrote. It is never taken from a tree the sync did not see (e.g. the head a push builds on, if another device moved it), because a path recorded there is read as already fetched and is never pulled.
 - A path **absent** from `localShas` has no confirmed local baseline — either it was never synced, or a clash removed the entry (see [Pending](#pending) below).
 - **A value only counts as a baseline if it was established by an actual confirmed sync under the *current* sync scope.** A value merely observed while a path was out of scope (excluded, ignored, not yet opted in) never counts, and doesn't become valid just because scope later changes to include it. Before any mechanism could move a path from out-of-scope to in-scope, this was true but vacuous — nothing could populate a baseline out-of-band. `obsidianSyncRules`' opt-in transition was the first such mechanism (see below) and is what made the out-of-band case reachable in practice. Any future mechanism with the same shape (a new selective-sync design, a settings change that widens what's tracked) needs the same guarantee: never auto-resolve using a baseline that predates the scope change.
 
@@ -1081,6 +1082,8 @@ lastFetchedRemoteShas = {
 - Device must pull and retry
 
 **Handling:** Sync fails gracefully, user can retry
+
+**Remote head moves mid-sync:** another device can push after this sync fetched the remote but before its own push. The push builds on the newer head, so its resulting tree contains files this sync never saw. Those files must not enter the baseline (see [Baseline](#baseline)), or they'd read as already fetched and never be pulled. They show up as remote ADDED on the next sync. A concurrent edit to a path this sync also pushes is still overwritten, with no clash.
 
 ### Network Interruption
 
