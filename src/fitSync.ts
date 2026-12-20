@@ -1211,7 +1211,16 @@ export class FitSync implements IFitSync {
 		let pushedChanges: Array<FileChange>;
 
 		if (pushResult) {
-			latestRemoteTreeSha = pushResult.lastFetchedRemoteShas;
+			// The push re-reads the remote head, so its resulting tree can include files another
+			// device added after this sync fetched the remote. Recording that whole tree would mark
+			// those files as fetched without ever pulling them (and the next sync would see no change).
+			// Baseline = the tree this sync actually fetched, plus only what this push changed.
+			latestRemoteTreeSha = { ...remoteUpdate.remoteTreeSha };
+			for (const { path } of pushResult.pushedChanges) {
+				const pushedSha = pushResult.lastFetchedRemoteShas[path];
+				if (pushedSha !== undefined) latestRemoteTreeSha[path] = pushedSha;
+				else delete latestRemoteTreeSha[path];
+			}
 			latestCommitSha = pushResult.lastFetchedCommitSha;
 			pushedChanges = pushResult.pushedChanges;
 		} else {
