@@ -41,7 +41,7 @@
 		"@wdio/mocha-framework": "^10.2.0",
 		"@wdio/spec-reporter": "^10.2.0",
 		"appium": "^4.1.0",
-		"appium-uiautomator2-driver": "^10.8.6",
+		"appium-uiautomator2-driver": "^10.8.7",
 		"esbuild": "^0.28.2",
 		"eslint": "^10.17.0",
 		"expect-webdriverio": "^8.1.0",
