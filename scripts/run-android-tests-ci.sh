@@ -104,6 +104,14 @@ while [ "$attempt" -le "$MAX_SETUP_ATTEMPTS" ]; do
         STATUS=${PIPESTATUS[0]}
     fi
     kill "$APPIUM_PID" 2>/dev/null || true
+    # Wait for port 4723 to be released so a retry can't attach to the dying server.
+    w=0
+    while curl -sf http://localhost:4723/status > /dev/null 2>&1; do
+        w=$((w + 1))
+        [ "$w" -eq 10 ] && kill -9 "$APPIUM_PID" 2>/dev/null
+        [ "$w" -ge 30 ] && break
+        sleep 1
+    done
     [ "$STATUS" -eq 0 ] && break
 
     if grep -Eq "$SETUP_SIGNATURES" "$DIAG/wdio-attempt-$attempt.log"; then
@@ -112,7 +120,8 @@ while [ "$attempt" -le "$MAX_SETUP_ATTEMPTS" ]; do
         if [ "$attempt" -lt "$MAX_SETUP_ATTEMPTS" ]; then
             log "Setup problem ('$SIG'); resetting Obsidian and retrying"
             adb shell am force-stop md.obsidian > /dev/null 2>&1 || true
-            adb shell pm clear md.obsidian > /dev/null 2>&1 || true
+            # Uninstall (not `pm clear`) so the service's install/provisioning runs again.
+            adb uninstall md.obsidian > /dev/null 2>&1 || true
             [ -d allure-results ] && mv allure-results "$DIAG/allure-results-attempt-$attempt"
             [ -d test-results ] && mv test-results "$DIAG/test-results-attempt-$attempt"
             emulator_ready || true
