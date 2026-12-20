@@ -104,12 +104,12 @@ while [ "$attempt" -le "$MAX_SETUP_ATTEMPTS" ]; do
         STATUS=${PIPESTATUS[0]}
     fi
     kill "$APPIUM_PID" 2>/dev/null || true
-    # Wait for port 4723 to be released so a retry can't attach to the dying server.
+    # Wait for the old Appium process to exit (SIGKILL after 10s) so a retry can't attach to it.
     w=0
-    while curl -sf --max-time 1 --connect-timeout 1 http://localhost:4723/status > /dev/null 2>&1; do
+    while kill -0 "$APPIUM_PID" 2>/dev/null; do
         w=$((w + 1))
         [ "$w" -eq 10 ] && kill -9 "$APPIUM_PID" 2>/dev/null
-        [ "$w" -ge 30 ] && break
+        [ "$w" -ge 15 ] && break
         sleep 1
     done
     [ "$STATUS" -eq 0 ] && break
