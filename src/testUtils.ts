@@ -940,6 +940,8 @@ export class FakeRemoteVault implements IVault<"remote"> {
 	private failures: Map<RemoteFailureScenario, { error: Error, persistent: boolean }> = new Map();
 	private _skippedPaths: Set<string> = new Set(); // Paths that return 422 on next applyChanges
 	private _rateLimitedPaths: Set<string> = new Set(); // Paths returned as rateLimitedPaths on next applyChanges
+	/** Runs once, at the start of the next applyChanges: lands a concurrent write from "another device" mid-sync. */
+	onceBeforeApplyChanges?: () => Promise<void>;
 	private owner: string;
 	private repo: string;
 	private branch: string;
@@ -1122,6 +1124,9 @@ export class FakeRemoteVault implements IVault<"remote"> {
 		_options?: { clashPaths?: Set<string> }
 	): Promise<ApplyChangesResult<"remote">> {
 		this.throwPendingFailure('any');
+		const beforeApply = this.onceBeforeApplyChanges;
+		this.onceBeforeApplyChanges = undefined;
+		await beforeApply?.();
 
 		const changes: FileChange[] = [];
 		const skippedPaths: string[] = [];

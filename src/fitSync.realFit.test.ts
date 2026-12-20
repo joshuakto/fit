@@ -2891,15 +2891,7 @@ describe('FitSync', () => {
 			// Local edit forces a push. Right as the push starts, another device lands Now.md
 			// on the remote, after this sync already fetched the remote tree.
 			await localVault.setFile('a.md', 'a edited');
-			const originalApply = remoteVault.applyChanges.bind(remoteVault);
-			let injected = false;
-			vi.spyOn(remoteVault, 'applyChanges').mockImplementation(async (...args: Parameters<typeof originalApply>) => {
-				if (!injected) {
-					injected = true;
-					await remoteVault.setFile('Now.md', 'from other device');
-				}
-				return originalApply(...args);
-			});
+			remoteVault.onceBeforeApplyChanges = () => remoteVault.setFile('Now.md', 'from other device');
 			await syncAndHandleResult(fitSync, createMockNotice());
 
 			// The push must not mark Now.md as fetched: it was never pulled.
