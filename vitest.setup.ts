@@ -12,8 +12,8 @@ interface JsonMatchers<R = unknown> {
 	stringOfJson(expected: unknown): R;
 }
 declare module 'vitest' {
-	// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- declaration merging, not an empty type
-	interface Assertion<T = any> extends JsonMatchers<T> {}
+	// eslint-disable-next-line @typescript-eslint/no-unused-vars, @typescript-eslint/no-empty-object-type -- declaration merging; type parameters must match vitest's own declaration
+	interface Assertion<R extends void | Promise<void> = void, T = unknown> extends JsonMatchers<R> {}
 	// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- declaration merging, not an empty type
 	interface AsymmetricMatchersContaining extends JsonMatchers {}
 }

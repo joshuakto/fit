@@ -85,7 +85,7 @@ export async function readFileContent(
 			// Adapter read failed - could be missing file, permissions, I/O error, etc.
 			// Re-throw with context but preserve original error message
 			const message = error instanceof Error ? error.message : String(error);
-			throw new Error(`Failed to read ${path}: ${message}`);
+			throw new Error(`Failed to read ${path}: ${message}`, { cause: error });
 		}
 	}
 

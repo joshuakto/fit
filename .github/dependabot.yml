@@ -7,6 +7,15 @@ updates:
     groups:
       npm-dependencies:
         patterns: ["*"]
+    ignore:
+      # Types are pinned to manifest.json minAppVersion (enforced by projectMetadata.test.ts).
+      - dependency-name: "obsidian"
+      # Node 22 = Electron 39 = earliest supported Obsidian (1.11.4); newer typings would allow Node APIs it lacks.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # typescript-eslint does not support TypeScript >= 6.1 yet.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
