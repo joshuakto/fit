@@ -178,6 +178,8 @@ jobs:
             test-results/
             appium-server.log
             logcat.txt
+            android-diag/
+            android-ci-verdict.txt
           retention-days: 30
 
       - name: Upload Allure results
