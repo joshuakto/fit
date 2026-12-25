@@ -130,23 +130,29 @@ export async function startNoticeRecorder(): Promise<NoticeRecorder> {
  * Obsidian 1.13+ defaults to opening Settings in a separate OS window on desktop
  * (app.vault.getConfig('settingsPopoutWindow')), and on Android too: both stopped rendering
  * settings in this test's same-window DOM. Force it off so Settings renders in-page, matching
- * pre-1.13 behavior. Neither this config key nor app.setting.close() can be assumed to exist or
- * behave safely on every platform, so the workaround must not throw and block the open below.
+ * pre-1.13 behavior.
+ *
+ * Obsidian 1.16 does the same on phones through its "Native interface" option (on by default),
+ * which renders Settings in a separate window's document. Turn that off too.
+ *
+ * Neither these config keys nor app.setting.close() can be assumed to exist or behave safely on
+ * every platform, so the workaround must not throw and block the open below.
  */
 export async function openFitSettings() {
 	try {
 		await browser.executeObsidian(({ app }) => {
 			try {
 				(app.vault as any).setConfig?.('settingsPopoutWindow', false);
+				(app.vault as any).setConfig?.('mobileNativeInterface', false);
 				if ((app as any).setting?.popout) {
 					(app as any).setting.close();
 				}
 			} catch (e) {
-				console.warn('settingsPopoutWindow workaround failed in-page:', String(e));
+				console.warn('in-page settings workaround failed:', String(e));
 			}
 		});
 	} catch (e) {
-		console.warn('settingsPopoutWindow workaround call itself failed:', String(e));
+		console.warn('in-page settings workaround call itself failed:', String(e));
 	}
 
 	// A modal left open by an earlier test would keep a pane rendered before the seed
