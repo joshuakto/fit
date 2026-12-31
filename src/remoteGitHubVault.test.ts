@@ -9,6 +9,7 @@ import { FakeOctokit } from "./testUtils";
 import { __getLastOctokitOptions, __setMockOctokitInstance } from "./__mocks__/@octokit/core";
 import { FileContent } from "./util/contentEncoding";
 import { fitLogger } from "./logger";
+import { VaultError } from "./vault";
 import { init as initEncryption } from "./encryption";
 import * as Encryption from "./encryption";
 
@@ -385,6 +386,65 @@ describe("RemoteGitHubVault", () => {
 						mode: "100644"
 					})
 				]));
+			});
+
+			describe("expectedParentCommitSha (#453)", () => {
+				it("refuses to push when the branch moved past the commit the sync read", async () => {
+					fakeOctokit.setupInitialState(PARENTCOMMIT123_SHA, TREE456_SHA, []);
+
+					const push = vault.applyChanges(
+						[{ path: "a.md", content: FileContent.fromPlainText("mine") }],
+						[],
+						{ expectedParentCommitSha: "some-older-commit" as CommitSha }
+					);
+
+					await expect(push).rejects.toEqual(expect.objectContaining({ type: 'remote_changed' }));
+					// Nothing was committed: the branch still points at the other device's commit.
+					expect(fakeOctokit.getCurrentTree()).toEqual([]);
+				});
+
+				it("pushes normally when the branch is still at the expected commit", async () => {
+					fakeOctokit.setupInitialState(PARENTCOMMIT123_SHA, TREE456_SHA, []);
+
+					const result = await vault.applyChanges(
+						[{ path: "a.md", content: FileContent.fromPlainText("mine") }],
+						[],
+						{ expectedParentCommitSha: PARENTCOMMIT123_SHA }
+					);
+
+					expect(result).toEqual(expect.objectContaining({
+						changes: [{ path: "a.md", type: "ADDED" }],
+						commitSha: expect.not.stringMatching(PARENTCOMMIT123_SHA),
+					}));
+				});
+
+				it("does not refuse a push with nothing to write or delete", async () => {
+					// e.g. every local change was unreadable at push time or an unconfirmed deletion.
+					fakeOctokit.setupInitialState(PARENTCOMMIT123_SHA, TREE456_SHA, []);
+
+					const result = await vault.applyChanges([], [], { expectedParentCommitSha: "some-older-commit" as CommitSha });
+
+					expect(result).toEqual(expect.objectContaining({ changes: [] }));
+				});
+
+				it("reports a non-fast-forward ref update as remote_changed", async () => {
+					fakeOctokit.setupInitialState(PARENTCOMMIT123_SHA, TREE456_SHA, []);
+					const rejected: any = new Error("Update is not a fast forward");
+					rejected.status = 422;
+					rejected.response = {};
+					fakeOctokit.simulateError("PATCH /repos/{owner}/{repo}/git/refs/{ref}", rejected);
+
+					const push = vault.applyChanges(
+						[{ path: "a.md", content: FileContent.fromPlainText("mine") }],
+						[],
+						{ expectedParentCommitSha: PARENTCOMMIT123_SHA }
+					);
+
+					await expect(push).rejects.toEqual(expect.objectContaining({
+						constructor: VaultError,
+						type: 'remote_changed',
+					}));
+				});
 			});
 
 			it("given a symlink entry (mode 120000) and content pushed to its path, should not convert it to a regular file (BUG: the node is created as 100644)", async () => {

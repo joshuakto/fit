@@ -131,6 +131,8 @@ type SyncExecutionResult = {
 	/** Paths not uploaded due to a transient failure (localShas cleared so they retry next sync) */
 	rateLimitedPaths: string[];
 	localFailedPaths: string[];
+	/** Paths auto-merged this sync; written locally and pushed by the next sync */
+	mergedPaths: string[];
 };
 
 export type ConflictResolutionResult = {
@@ -1340,6 +1342,18 @@ export class FitSync implements IFitSync {
 			}
 		}
 
+		// Auto-merged paths: the merge is only on disk so far (push ran before the merge was
+		// written). Keep the pre-merge local SHA as the baseline so the next sync sees the merged
+		// file as a local edit and pushes it. Recording the merged SHA here would mark it as synced
+		// and leave the remote without it until the note was edited again.
+		for (const path of mergedPaths) {
+			if (localFailedPathsSet.has(path) || newLocalState[path] === undefined) continue;
+			const preMerge = currentLocalState[path] !== newLocalState[path] ? currentLocalState[path] : this.fit.localShas[path];
+			if (preMerge !== undefined && preMerge !== newLocalState[path]) {
+				newLocalState[path] = preMerge;
+			}
+		}
+
 		// Retriable paths: revert to the pre-sync baseline SHA so the file is re-detected as changed
 		// on the next sync. Using the previous baseline (not delete) preserves tracking for the case
 		// where the user deletes the file before the retry — without a baseline, the deletion would
@@ -1436,6 +1450,7 @@ export class FitSync implements IFitSync {
 			skippedWarning: pushResult?.skippedWarning,
 			rateLimitedPaths,
 			localFailedPaths,
+			mergedPaths: [...mergedPaths].filter(p => !localFailedPathsSet.has(p)),
 		};
 	}
 
@@ -1794,7 +1809,7 @@ export class FitSync implements IFitSync {
 			].filter(path => ignoredTrackedPathSet.has(path)));
 			const stateToPersist = Object.fromEntries(
 				Object.entries(currentLocalState).filter(([path]) => !untrackedIgnoredPaths.has(path)));
-			const { localOps, remoteOps, conflicts: executedConflicts, newlySkippedPaths, skippedWarning, rateLimitedPaths, localFailedPaths } = await this.executeSync(
+			const { localOps, remoteOps, conflicts: executedConflicts, newlySkippedPaths, skippedWarning, rateLimitedPaths, localFailedPaths, mergedPaths } = await this.executeSync(
 				stateToPersist,
 				{
 					remoteChanges: filteredRemoteChanges,
@@ -1918,7 +1933,8 @@ export class FitSync implements IFitSync {
 					{heading: "Local file updates:", changes: [...localOps, ...untrackNotices, ...subsetScopeResult.localOps]},
 					{heading: "Remote file updates:", changes: [...remoteOps, ...subsetScopeResult.remoteOps]},
 				],
-				clash: conflicts
+				clash: conflicts,
+				...(mergedPaths.length > 0 && { pendingPush: mergedPaths }),
 			};
 
 		} catch (error) {
@@ -1998,7 +2014,10 @@ export class FitSync implements IFitSync {
 			}
 		}
 
-		const applied = await this.fit.remoteVault.applyChanges(filesToWrite, filesToDelete, { clashPaths: new Set() });
+		const applied = await this.fit.remoteVault.applyChanges(filesToWrite, filesToDelete, {
+			clashPaths: new Set(),
+			expectedParentCommitSha: localUpdate.parentCommitSha,
+		});
 		// Retried next sync like a rate-limited upload: the pre-sync baseline is restored for these paths.
 		const result = unreadableAtPush.length === 0
 			? applied
@@ -2084,6 +2103,9 @@ export class FitSync implements IFitSync {
 					break;
 				case 'remote_too_large':
 					baseMessage = syncError.message;
+					break;
+				case 'remote_changed':
+					baseMessage = `${syncError.message}. Nothing was overwritten; sync again to pull their changes first.`;
 					break;
 				case 'filesystem':
 					baseMessage = `File system error: ${syncError.message}`;

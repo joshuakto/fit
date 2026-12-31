@@ -23,8 +23,14 @@ export type SyncError = VaultError | SyncOrchestrationError;
 
 // Suggested: { success: true; changes: Array<{ heading: string, files: FileChange[] }>; clash: FileClash[] }
 export type SyncResult =
-    | { success: true; changeGroups: Array<{ heading: string, changes: FileChange[] }>; clash: FileClash[] }
-    | { success: false; error: SyncError };
+	| {
+		success: true;
+		changeGroups: Array<{ heading: string, changes: FileChange[] }>;
+		clash: FileClash[];
+		/** Written locally this sync (auto-merges) and not yet pushed; a follow-up sync pushes them */
+		pendingPush?: string[];
+	}
+	| { success: false; error: SyncError };
 
 /**
  * Utility functions for creating structured sync errors

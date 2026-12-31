@@ -127,6 +127,7 @@ Each file path has a **baseline** SHA in `localShas` (local) and `lastFetchedRem
 
 - Baselines are updated only on successful sync completion. A failed sync leaves them unchanged, so the next sync re-detects all accumulated changes.
 - The remote baseline only ever contains remote state this sync actually fetched, plus what its own push wrote. It is never taken from a tree the sync did not see (e.g. the head a push builds on, if another device moved it), because a path recorded there is read as already fetched and is never pulled.
+- **An auto-merged path keeps its pre-merge local SHA as its baseline, not the merged SHA.** The push step runs before a merge (JSON or line-based) is written locally, so the merge has not reached the remote yet. Recording the merged SHA would mark it as synced and leave the remote with the other side's version until the file was edited again. With the pre-merge SHA, the next sync reads the merged file as a local edit and pushes it. `SyncResult.pendingPush` lists these paths, and the plugin runs that next sync straight away (see [Follow-up syncs](#auto-sync-triggers)).
 - A path **absent** from `localShas` has no confirmed local baseline — either it was never synced, or a clash removed the entry (see [Pending](#pending) below).
 - **A value only counts as a baseline if it was established by an actual confirmed sync under the *current* sync scope.** A value merely observed while a path was out of scope (excluded, ignored, not yet opted in) never counts, and doesn't become valid just because scope later changes to include it. Before any mechanism could move a path from out-of-scope to in-scope, this was true but vacuous — nothing could populate a baseline out-of-band. `obsidianSyncRules`' opt-in transition was the first such mechanism (see below) and is what made the out-of-band case reachable in practice. Any future mechanism with the same shape (a new selective-sync design, a settings change that widens what's tracked) needs the same guarantee: never auto-resolve using a baseline that predates the scope change.
 
@@ -753,7 +754,7 @@ Canvas files are JSON with the schema `{ nodes: [{id, ...}], edges: [{id, ...}] 
 - Keys present on only one side → included from that side
 - Parse failure or non-object root → falls back to `_fit/` clash file
 
-**Result:** merged content written to the local file, SHA stored in baseline, path excluded from `pendingClashes`. From the user's perspective, no clash ever occurred.
+**Result:** merged content written to the local file, path excluded from `pendingClashes`, and pushed by the next sync (see the merge rule under [Baseline](#baseline)). From the user's perspective, no clash ever occurred.
 
 **Implementation:** [`src/util/jsonMerge.ts`](../src/util/jsonMerge.ts) (merge engine + `CANVAS_MERGE_SPEC`/`GENERIC_JSON_MERGE_SPEC`/`mergeSpecForPath`), [`src/remoteGitHubVault.ts`](../src/remoteGitHubVault.ts) (`readFileBlobBySha` for base fetch), [`src/fitSync.ts`](../src/fitSync.ts) (parallel base pre-fetch + JSON auto-merge block before `clashFiles` computation). Dispatch is format-driven (`Fit.resolveSyncFormat`), not a `.canvas`-only special case — any path (protected or ordinary vault) resolving to `format: "json"` (explicit `.fitattributes.json` entry, or the filetype default for `.canvas`/`.json` vault paths) goes through this engine at clash time.
 
@@ -847,7 +848,7 @@ The scan itself uses `FileContent.prefixBytes(8192)` rather than `.toBytes()` �
 
 **No base available:** (fetch failure, or first clash for a path with no prior sync) → not eligible, falls back to `_fit/`, same as canvas's two-way fallback.
 
-**Result:** merged content written to the local file, SHA stored in baseline, path excluded from `pendingClashes` — same observable behavior as a successful canvas merge.
+**Result:** merged content written to the local file, path excluded from `pendingClashes`, and pushed by the next sync (see the merge rule under [Baseline](#baseline)) — same observable behavior as a successful canvas merge.
 
 **Implementation:** [`src/util/lineMerge.ts`](../src/util/lineMerge.ts) (`tryLineMerge`), [`src/util/obsidianHelpers.ts`](../src/util/obsidianHelpers.ts) (`hasNullByte`), [`src/fitSync.ts`](../src/fitSync.ts) (lazy base fetch + auto-merge block, alongside the canvas merge block, before `clashFiles` computation — also caches each candidate's fetched remote content so `clashFiles` doesn't re-fetch it for paths that don't end up merging)
 
@@ -1086,7 +1087,7 @@ lastFetchedRemoteShas = {
 
 **Handling:** Sync fails gracefully, user can retry
 
-**Remote head moves mid-sync:** another device can push after this sync fetched the remote but before its own push. The push builds on the newer head, so its resulting tree contains files this sync never saw. Those files must not enter the baseline (see [Baseline](#baseline)), or they'd read as already fetched and never be pulled. They show up as remote ADDED on the next sync. A concurrent edit to a path this sync also pushes is still overwritten, with no clash.
+**Remote head moves mid-sync:** another device can push after this sync fetched the remote but before its own push. The push is pinned to the commit the sync read (`applyChanges`' `expectedParentCommitSha`): if the branch has moved, `RemoteGitHubVault.applyChanges` throws `VaultError.remoteChanged` before creating any blob or commit, and a non-fast-forward rejection of the (unforced) ref update between that check and the `PATCH` is reported the same way. The push runs before any local write, so nothing is written locally or persisted for that sync. The plugin retries at once (see [Follow-up syncs](#auto-sync-triggers)); the retry pulls the other device's changes, then pushes, merges or clashes as usual, so a concurrent edit to a path this sync also pushes is never overwritten (#453). A push with nothing to write or delete is not refused, since it commits nothing. Files from a commit the sync did not fetch must also stay out of the baseline (see [Baseline](#baseline)), or they'd read as already fetched and never be pulled; they show up as remote ADDED on the next sync.
 
 ### Network Interruption
 
@@ -1145,6 +1146,8 @@ Entry points in [src/fitPlugin.ts](../src/fitPlugin.ts), all running a full sync
 - **On open:** one sync at launch when `syncOnOpen` is set.
 - **On save:** `syncOnSave` listens for vault `modify` events and runs a sync 30 seconds after the last save (a trailing debounce, so a burst of saves coalesces). The `isActive` check matters: FIT's own pull writes fire `modify` too, and without it every sync would schedule another no-op sync.
 
+**Follow-up syncs.** `FitPlugin.executeSyncWithFollowUps` runs up to two more syncs straight away when one leaves work behind: a push refused with `remote_changed` (see [Race Conditions](#race-conditions), "Remote head moves mid-sync"), or `pendingPush` paths (auto-merges written locally after the push step). Change lists from every round are combined into one notice.
+
 ## 🔒 Concurrency Control
 
 **Only one sync executes at a time** within a single Obsidian instance, enforced by `FitSync.syncPromise` ([src/fitSync.ts](../src/fitSync.ts)): `FitSync.sync()` returns an `already-syncing` error while one is in flight, and the entry points in [src/fitPlugin.ts](../src/fitPlugin.ts) check `FitSync.isActive` first.
@@ -1181,7 +1184,7 @@ sequenceDiagram
 
 **What's allowed:** User editing during sync (SHAs from in-memory content, changes detected next sync)
 
-**Multi-device:** Not prevented - GitHub handles conflicts, sync retries after pull
+**Multi-device:** not serialized across devices. A push is refused if another device pushed after this sync read the remote, and retried; see [Race Conditions](#race-conditions), "Remote head moves mid-sync".
 
 ## ⚡ Performance Characteristics
 

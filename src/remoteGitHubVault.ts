@@ -9,7 +9,7 @@ import { LocalStores } from "@/localStores";
 import { Octokit } from "@octokit/core";
 import { retry } from "@octokit/plugin-retry";
 import { apiBaseUrl } from "./remotes/githubHost";
-import { ApplyChangesResult, IRemoteVault, VaultError, VaultReadResult } from "./vault";
+import { ApplyChangesOptions, ApplyChangesResult, IRemoteVault, VaultError, VaultReadResult } from "./vault";
 import { FileChange, FileStates } from "./util/changeTracking";
 import { BlobSha, CommitSha, EMPTY_TREE_SHA, TreeSha } from "./util/hashing";
 import { Content, FileContent } from "./util/contentEncoding";
@@ -569,6 +569,21 @@ export class RemoteGitHubVault implements IRemoteVault {
 		}
 	}
 
+	private remoteChangedError(expected: CommitSha, actual: CommitSha | null): VaultError {
+		fitLogger.log('.. ⚠️ [RemoteVault] Branch moved during sync, not pushing', { expected, actual });
+		return VaultError.remoteChanged(
+			'Another device pushed while this sync was running',
+			{ originalError: { expected, actual } }
+		);
+	}
+
+	/** GitHub answers a non-forced ref update that isn't a fast-forward with 422. */
+	private isNonFastForward(error: unknown): boolean {
+		const original = error instanceof VaultError ? error.details?.originalError : error;
+		const { status, message } = (original ?? {}) as { status?: number; message?: string };
+		return status === 422 && /fast[- ]forward/i.test(message ?? '');
+	}
+
 	// ===== GitHub Utility Operations (not part of IVault) =====
 
 	/**
@@ -639,11 +654,17 @@ export class RemoteGitHubVault implements IRemoteVault {
 	async applyChanges(
 		filesToWrite: Array<{path: string, content: FileContent}>,
 		filesToDelete: Array<string>,
-		_options?: { clashPaths?: Set<string> }
+		options?: ApplyChangesOptions
 	): Promise<ApplyChangesResult<"remote">> {
 		// Note: clashPaths is ignored - remote doesn't have _fit/ directory concept
 		// Get current state using cache when available
 		const { state: currentState, commitSha: parentCommitSha, treeSha: parentTreeSha } = await this.readFromSource();
+		// A push with nothing to write or delete commits nothing, so it can't overwrite anything.
+		const expected = options?.expectedParentCommitSha;
+		const hasChanges = filesToWrite.length > 0 || filesToDelete.length > 0;
+		if (expected && hasChanges && expected !== parentCommitSha) {
+			throw this.remoteChangedError(expected, parentCommitSha);
+		}
 
 		for (const path of filesToWrite.map(f => f.path).filter(p => this.latestKnownSymlinkPaths.has(p))) {
 			fitLogger.log(`⚠️ [RemoteVault] Pushing '${path}' over a remote symlink: it will be replaced by a regular file (mode 100644)`);
@@ -790,7 +811,15 @@ export class RemoteGitHubVault implements IRemoteVault {
 		// Create tree, commit, and update ref
 		const { treeSha: newTreeSha, userWarning } = await this.createTree(treeNodes, parentTreeSha);
 		const newCommitSha = await this.createCommit(newTreeSha, parentCommitSha);
-		await this.updateRef(newCommitSha);
+		// updateRef is not forced, so GitHub rejects it if another push landed after the read above.
+		try {
+			await this.updateRef(newCommitSha);
+		} catch (error) {
+			if (expected && this.isNonFastForward(error)) {
+				throw this.remoteChangedError(parentCommitSha, null);
+			}
+			throw error;
+		}
 
 		// Build file operation records and construct new state from known changes
 		const changes: FileChange[] = [];
