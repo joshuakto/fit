@@ -2,7 +2,10 @@
 
 Stack is Vitest + `src/__mocks__/obsidian.ts` (aliased as `'obsidian'` in `vitest.config.ts`). Reviewers, human and automated, apply these guidelines through [`rules/testing.md`](../../rules/testing.md), which points here.
 
-- **One test = one thing.** Use parameterized tests (`it.each`) for variations that share one test body, not near-duplicate tests that hit the same line with a different magic number. Do it only where it makes the tests shorter or easier to read: don't suggest or make a merge that would add an `if` or ternary to the body (e.g. for cases with opposite expected outcomes). Allowed: a trivial conditional already in a parameterized test that still reads clearly; that alone is not a problem to flag. A loop around assertions is not parameterization: it adds control flow and reports only the first failing case. If a *shipped default* also matters, assert it flows through unmodified (no override passed) rather than duplicating the same check with a second hardcoded constant.
+- **One test = one thing.** Use parameterized tests (`it.each`) for variations, not near-duplicate tests that hit the same line with a different magic number. If a *shipped default* also matters, assert it flows through unmodified (no override passed) rather than duplicating the same check with a second hardcoded constant.
+  - Parameterize only when it makes the tests shorter or easier to read. Don't add an `if` or ternary to the body just to merge cases, such as ones with opposite expected outcomes.
+  - A trivial conditional in an already parameterized test is fine if it reads clearly. Don't flag it.
+  - A loop around assertions is no substitute for `it.each`: it adds control flow and stops at the first failing case.
 - **Mock only true external boundaries** (Obsidian's API), not our own internal modules (`src/*.ts`). Mocking an internal collaborator only proves args were forwarded to it — it hides real bugs inside that collaborator instead of catching them.
 
   Bad — mocking `src/utils.ts`'s `showFileChanges` when testing `fitPlugin.ts`'s call site hides real bugs in `showFileChanges` itself and only proves args were forwarded:
