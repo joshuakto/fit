@@ -709,6 +709,9 @@ flowchart TD
 - **Example:** Two devices (or a third-party sync plugin racing on the same note) independently produce the same resulting edit
 - **Resolution:** ✓ Automatically resolved - local and remote blob SHAs match, so nothing is written to `_fit/`, pushed, or pulled
 
+**Edited locally, deleted remotely (ordinary vault paths):**
+- **Resolution:** ✓ The local edit is pushed back, since there is no remote copy to preserve. The sync notice lists it under remote updates with the note "deleted remotely, but edited here, so kept and re-uploaded" (#474), so a deliberate deletion on another device isn't undone silently. Not for git-mask-tracked `.obsidian/` paths, where a removal can mean "stop syncing" and clashes instead.
+
 #### Manual Resolution Required
 
 **💾 Local deleted, ☁️ remote MODIFIED/ADDED:**

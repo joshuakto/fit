@@ -21,6 +21,7 @@ import { VaultError } from './vault';
 import { fitLogger } from './logger';
 import { FileContent } from './util/contentEncoding';
 import { BlobSha, CommitSha } from './util/hashing';
+import { REMOTE_DELETION_UNDONE_NOTE } from './util/changeTracking';
 import FitNotice from './fitNotice';
 
 /** Build a LocalStores object with sensible defaults, overriding as needed. */
@@ -1823,7 +1824,14 @@ describe('FitSync', () => {
 			const fitSync = createFitSync();
 			const result = await syncAndHandleResult(fitSync, createMockNotice());
 
-			expect(result).toEqual(expect.objectContaining({ success: true }));
+			// The notice says the remote deletion was undone, not just that a file was uploaded (#474).
+			expect(result).toEqual(expect.objectContaining({
+				success: true,
+				changeGroups: [
+					{ heading: 'Local file updates:', changes: [] },
+					{ heading: 'Remote file updates:', changes: [{ path: 'note.md', type: 'MODIFIED', note: REMOTE_DELETION_UNDONE_NOTE }] },
+				],
+			}));
 			expect(localVault.getAllFilesAsRaw()).toEqual({ 'note.md': 'v2 edited locally' });
 			expect(remoteVault.getAllFilesAsRaw()).toEqual({ 'note.md': 'v2 edited locally' });
 			expect(localStoreState.pendingClashes).toEqual([]);
