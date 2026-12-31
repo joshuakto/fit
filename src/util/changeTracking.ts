@@ -187,6 +187,9 @@ export function resolveUntrackedState(
 	return { protectedPaths, untrackedPaths };
 }
 
+/** Shown next to a file pushed back after its remote deletion, because it was edited locally. */
+export const REMOTE_DELETION_UNDONE_NOTE = 'deleted remotely, but edited here, so kept and re-uploaded';
+
 /**
  * Phase 2c: Resolve all changes to final safe/clash outcomes
  *
@@ -257,12 +260,13 @@ export function resolveAllChanges(
 
 			// A local edit beats a remote deletion: push it back, as there is no remote copy to
 			// preserve. Not for git-mask-tracked paths, where removal can mean "stop syncing".
+			// The note rides along to the pushed change, so the notice says the deletion was undone (#474).
 			// TODO(#406): offer this as an Explain "to triage" choice (push the edit, or delete locally).
 			if (
 				localChange.type === "MODIFIED" && remoteChange.type === "REMOVED" &&
 				!gitMaskTrackedPaths.has(localChange.path)
 			) {
-				safeLocal.push(localChange);
+				safeLocal.push({ ...localChange, note: REMOTE_DELETION_UNDONE_NOTE });
 				continue;
 			}
 
