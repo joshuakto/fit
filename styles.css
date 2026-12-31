@@ -510,3 +510,29 @@
 .restore {
     display: visible;
 }
+
+/* Status bar entry (desktop) and note header sync button (all platforms) */
+.fit-status-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.fit-status-bar .fit-status-icon {
+    display: inline-flex;
+}
+
+.fit-status-bar .fit-status-icon svg {
+    width: 12px;
+    height: 12px;
+}
+
+.fit-status-bar.fit-syncing .fit-status-icon svg,
+.fit-note-sync-button.fit-syncing svg {
+    animation: fit-rotate 1s linear infinite;
+}
+
+@keyframes fit-rotate {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}

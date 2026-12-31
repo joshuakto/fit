@@ -714,6 +714,29 @@ export default class FitSettingTab extends PluginSettingTab {
 					await this.plugin.saveSettings();
 				}));
 
+		new Setting(containerEl)
+			.setName("Sync on resume")
+			.setDesc("Run a full sync when Obsidian comes back to the foreground or the device reconnects to the network, " +
+				"if the last sync was more than a minute ago. Phones pause background timers, so this is what pulls in " +
+				"changes from your other devices when you reopen the app.")
+			.addToggle(toggle => toggle
+				.setValue(this.plugin.settings.syncOnResume)
+				.onChange(async (value) => {
+					this.plugin.settings.syncOnResume = value;
+					await this.plugin.saveSettings();
+				}));
+
+		new Setting(containerEl)
+			.setName("Sync button in note header")
+			.setDesc("Show a sync button at the top of every open note. Handy on mobile, where the ribbon is hidden in the side menu.")
+			.addToggle(toggle => toggle
+				.setValue(this.plugin.settings.showNoteSyncButton)
+				.onChange(async (value) => {
+					this.plugin.settings.showNoteSyncButton = value;
+					await this.plugin.saveSettings();
+					this.plugin.refreshNoteSyncButtons();
+				}));
+
 		// Hidden files setting
 		new Setting(containerEl)
 			.setName("Sync hidden files")

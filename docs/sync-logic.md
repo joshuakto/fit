@@ -1144,6 +1144,8 @@ Entry points in [src/fitPlugin.ts](../src/fitPlugin.ts), all running a full sync
 - **Interval:** every `checkEveryXMinutes` when `autoSync` is `on` (or `muted`, which suppresses the notices); `remind` only prompts.
 - **On open:** one sync at launch when `syncOnOpen` is set.
 - **On save:** `syncOnSave` listens for vault `modify` events and runs a sync 30 seconds after the last save (a trailing debounce, so a burst of saves coalesces). The `isActive` check matters: FIT's own pull writes fire `modify` too, and without it every sync would schedule another no-op sync.
+- **On resume:** `syncOnResume` (off by default, needs `autoSync` `on`/`muted` and a configured repo) syncs when the document becomes visible again or the browser reports `online`, if the last sync is more than a minute old. Mobile OSes suspend the interval timer in the background, so this is what pulls other devices' changes when the app is reopened. The one-minute gap keeps app switching from adding API calls (see #456).
+- **Manual:** the ribbon icon, the desktop status bar entry (shows last sync / syncing / failed / conflict count), the note header button (`showNoteSyncButton`, off by default), and the command palette. A manual request made while a sync runs is queued and run once it finishes, not dropped.
 
 ## 🔒 Concurrency Control
 
