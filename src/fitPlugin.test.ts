@@ -765,17 +765,38 @@ describe('FitPlugin queued manual sync', () => {
 	}
 	const ok = { success: true, changeGroups: [], clash: [] };
 
-	it('queues a manual sync requested while one is running, instead of dropping it', async () => {
+	it('queues a manual sync requested while one is running, and runs it when that one finishes', async () => {
 		const { plugin, stub } = makeQueuePlugin();
+		// Hold the first sync open so the second request really arrives while it runs.
+		let finishFirstSync!: () => void;
+		stub.sync.mockImplementationOnce(() => {
+			stub.isActive = true;
+			return new Promise(resolve => {
+				finishFirstSync = () => { stub.isActive = false; resolve(ok); };
+			});
+		});
 		stub.sync.mockResolvedValue(ok);
-		stub.isActive = true;
 
-		await plugin.triggerManualSync();
-		expect(stub.sync).not.toHaveBeenCalled();
-
-		stub.isActive = false;
-		(plugin as any).runQueuedManualSync();
+		const first = plugin.triggerManualSync();
 		await vi.waitFor(() => expect(stub.sync).toHaveBeenCalledTimes(1));
+		await plugin.triggerManualSync(); // queued, not dropped
+		expect(stub.sync).toHaveBeenCalledTimes(1);
+
+		finishFirstSync();
+		await first;
+		await vi.waitFor(() => expect(stub.sync).toHaveBeenCalledTimes(2));
+	});
+
+	it('leaves the status as syncing when a request loses the race to a running sync', async () => {
+		const { plugin, stub } = makeQueuePlugin();
+		stub.sync.mockImplementationOnce(async () => {
+			stub.isActive = true; // another trigger claimed sync() first and is still running
+			return { success: false, error: { type: 'already-syncing', message: 'busy' } };
+		});
+
+		await (plugin as any).executeSyncWithUICoordination('auto');
+
+		expect((plugin as any).syncStatus).toBe('syncing');
 	});
 });
 
@@ -805,6 +826,20 @@ describe('FitPlugin sync-on-resume trigger', () => {
 		const { plugin, stub } = makeResumePlugin({}, Date.now() - 5000);
 		plugin.handleResume();
 		expect(stub.sync).not.toHaveBeenCalled();
+	});
+
+	it('skips when the last attempt was moments ago, even if it failed', async () => {
+		const { plugin, stub } = makeResumePlugin({}, Date.now() - 5 * 60000);
+		stub.sync.mockResolvedValue({ success: false, error: { type: 'network', message: 'offline' } });
+
+		plugin.handleResume();
+		await vi.waitFor(() => expect(stub.sync).toHaveBeenCalledTimes(1));
+		await vi.waitFor(() => expect((plugin as any).activeSyncRequests).toBe(0));
+		plugin.handleResume(); // the next app switch, seconds later
+		await new Promise(resolve => setTimeout(resolve, 50)); // a started sync reaches stub.sync by then
+
+		// No second attempt within the minute (#456).
+		expect(stub.sync).toHaveBeenCalledTimes(1);
 	});
 
 	it('skips when the plugin is not configured, leaving no sync notice behind', () => {

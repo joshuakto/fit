@@ -74,6 +74,7 @@ export default class FitPlugin extends Plugin {
 	private currentSyncNotice: FitNotice | null = null; // The active sync notice (shared by concurrent requests)
 	private saveSyncDebounceTimer: number | null = null; // Pending debounced sync after a file save
 	private manualSyncQueued = false; // Manual sync requested while another sync was running
+	private lastSyncAttemptAt = 0; // Start of the last sync, successful or not (resume throttling)
 	private statusBarEl: HTMLElement | null = null;
 	private syncStatus: SyncStatus = 'idle';
 	private conflictCount = 0;
@@ -339,6 +340,7 @@ export default class FitPlugin extends Plugin {
 			return;
 		}
 
+		this.lastSyncAttemptAt = Date.now();
 		this.onSyncStart(triggerType);
 		this.setSyncStatus('syncing');
 
@@ -370,7 +372,7 @@ export default class FitPlugin extends Plugin {
 			case 'success':
 				// Record sync timestamp for status display
 				this.localStore = { ...this.localStore, lastSyncedAt: Date.now() };
-				await this.saveLocalStore();
+				void this.saveLocalStore();
 
 				// Show optional notifications
 				if (this.settings.notifyConflicts) {
@@ -401,7 +403,10 @@ export default class FitPlugin extends Plugin {
 				// Rare race: passed isActive check but sync() was claimed before we reached it.
 				// onSyncStart already ran, so undo its counter increment.
 				this.onSyncEnd(triggerType);
-				this.setSyncStatus(this.conflictCount > 0 ? 'conflicts' : 'idle');
+				// The sync that won the race owns the status; it sets it itself when it finishes.
+				if (!this.fitSync.isActive) {
+					this.setSyncStatus(this.conflictCount > 0 ? 'conflicts' : 'idle');
+				}
 				break;
 
 			case 'not-configured':
@@ -560,7 +565,9 @@ export default class FitPlugin extends Plugin {
 		if (!this.settings?.syncOnResume || document.visibilityState !== 'visible') return;
 		if (this.settings.autoSync !== 'on' && this.settings.autoSync !== 'muted') return;
 		if (this.fitSync?.isActive) return;
-		const last = this.localStore?.lastSyncedAt ?? 0;
+		// Throttle by the last attempt, not the last success: a failing sync (offline, rate
+		// limited, #456) would otherwise run again on every app switch.
+		const last = Math.max(this.lastSyncAttemptAt, this.localStore?.lastSyncedAt ?? 0);
 		if (Date.now() - last < RESUME_SYNC_MIN_GAP_MS) return;
 		if (!this.checkSettingsConfigured()) return;
 		fitLogger.log('[Plugin] Resume sync requested');
