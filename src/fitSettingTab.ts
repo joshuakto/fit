@@ -597,10 +597,8 @@ export default class FitSettingTab extends PluginSettingTab {
 					);
 
 					try {
-						const { state } = await this.plugin.fit.remoteVault.readFromSource(true);
-
 						await this.plugin.saveLocalStoreCallback({
-							lastFetchedRemoteShas: state,
+							lastFetchedRemoteShas: await this.plugin.fit.readRemoteBaselineForCacheRefresh(),
 						});
 
 						message(notice, "Cache has been updated");

@@ -2912,6 +2912,102 @@ describe('FitSync', () => {
 		});
 	});
 
+	describe('"Sync local cache" settings action', () => {
+		// The settings tab button: saves fit.readRemoteBaselineForCacheRefresh() as the remote baseline.
+		async function refreshCache(fitSync: FitSync) {
+			Object.assign(localStoreState, { lastFetchedRemoteShas: await fitSync.fit.readRemoteBaselineForCacheRefresh() });
+			fitSync.fit.loadLocalStore(localStoreState);
+		}
+
+		it('on a freshly configured device, does not stop the next sync from pulling existing files', async () => {
+			await remoteVault.setFile('notes/a.md', 'a');
+			await remoteVault.setFile('notes/b.md', 'b');
+			const fitSync = createFitSync();
+
+			await refreshCache(fitSync);
+			await syncAndHandleResult(fitSync, createMockNotice());
+
+			expect(localVault.getAllFilesAsRaw()).toEqual({
+				'notes/a.md': 'a', // Pulled: the refresh did not record it as already fetched
+				'notes/b.md': 'b', // Pulled, same
+			});
+			expect(remoteVault.getAllFilesAsRaw()).toEqual({
+				'notes/a.md': 'a', // Untouched
+				'notes/b.md': 'b', // Untouched
+			});
+		});
+
+		it('pulls a file named like an Object.prototype key, such as "constructor"', async () => {
+			await remoteVault.setFile('constructor', 'c');
+			const fitSync = createFitSync();
+
+			await refreshCache(fitSync);
+			await syncAndHandleResult(fitSync, createMockNotice());
+
+			expect(localVault.getAllFilesAsRaw()).toEqual({
+				'constructor': 'c', // Pulled: an inherited key doesn't count as a local baseline
+			});
+		});
+
+		it('recovers a device the old button left with a remote baseline but no files', async () => {
+			// The state the unfiltered button left behind: the remote tree recorded as fetched,
+			// nothing written locally, no local baseline. Syncing alone never pulls these files.
+			await remoteVault.setFile('notes/a.md', 'a');
+			await remoteVault.setFile('notes/b.md', 'b');
+			const remote = await remoteVault.readFromSource();
+			Object.assign(localStoreState, makeLocalStore({
+				lastFetchedRemoteShas: remote.state,
+				lastFetchedCommitSha: remote.commitSha,
+			}));
+			const fitSync = createFitSync();
+			await syncAndHandleResult(fitSync, createMockNotice());
+			expect(localVault.getAllFilesAsRaw()).toEqual({}); // still stuck
+
+			await refreshCache(fitSync); // pressing the fixed button once
+			await syncAndHandleResult(fitSync, createMockNotice());
+
+			expect(localVault.getAllFilesAsRaw()).toEqual({
+				'notes/a.md': 'a', // Pulled after the refresh
+				'notes/b.md': 'b', // Pulled after the refresh
+			});
+		});
+
+		it('keeps the remote baseline of a pending clash, so the clash and its _fit/ copy are left alone', async () => {
+			const fitSync = createFitSync();
+			localVault.setFile('doc.md', 'original\n');
+			await syncAndHandleResult(fitSync, createMockNotice());
+			localVault.setFile('doc.md', 'local edits\n');
+			await remoteVault.setFile('doc.md', 'remote edits\n');
+			await syncAndHandleResult(fitSync, createMockNotice()); // clash: remote copy saved to _fit/
+			localVault.setFile('_fit/doc.md', 'remote edits\nmy notes while merging\n');
+
+			await refreshCache(fitSync);
+			const result = await syncAndHandleResult(fitSync, createMockNotice());
+
+			expect(result).toEqual(expect.objectContaining({ success: true }));
+			expect(localVault.getAllFilesAsRaw()).toEqual({
+				'_fit/doc.md': 'remote edits\nmy notes while merging\n', // not rewritten from the remote
+				'doc.md': 'local edits\n',                              // still unresolved, untouched
+			});
+			expect(localStoreState.pendingClashes).toEqual(['doc.md']);
+		});
+
+		it('on a synced device, still pulls a file another device added before the refresh', async () => {
+			const fitSync = createFitSync();
+			localVault.setFile('a.md', 'a');
+			await syncAndHandleResult(fitSync, createMockNotice());
+			await remoteVault.setFile('b.md', 'from other device');
+
+			await refreshCache(fitSync);
+			await syncAndHandleResult(fitSync, createMockNotice());
+
+			expect(localVault.getAllFilesAsRaw()).toEqual({
+				'a.md': 'a',                 // Synced before the refresh
+				'b.md': 'from other device', // Pulled after the refresh
+			});
+		});
+	});
+
 	describe('Only Commit SHA Changed', () => {
 		it('should update commit SHA when remote commit changes but no tracked files changed', async () => {
 			// Arrange - Set up initial synced state

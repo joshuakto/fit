@@ -543,6 +543,31 @@ export class Fit {
 	}
 
 	/**
+	 * Remote baseline for the settings tab's "Sync local cache" action: the current remote tree,
+	 * limited to paths this device already has a local baseline for.
+	 *
+	 * The action only re-reads remote SHAs (e.g. after an encryption migration rewrote every blob),
+	 * it never downloads. A path recorded as fetched without a local baseline would read as unchanged
+	 * on the remote and never be pulled, so a device with no local copy (a fresh setup) would never
+	 * receive it. Leaving such paths out lets the next sync pull, adopt or clash them as on a first sync.
+	 *
+	 * Pending clashes have no local baseline by design (see Pending in docs/sync-logic.md), so they keep
+	 * their previous remote baseline instead; dropping it would re-raise the clash and rewrite `_fit/`.
+	 */
+	async readRemoteBaselineForCacheRefresh(): Promise<FileStates> {
+		const { state } = await this.remoteVault.readFromSource(true);
+		const baseline: FileStates = Object.fromEntries(Object.entries(state)
+			.filter(([path]) => Object.prototype.hasOwnProperty.call(this.localShas, path)));
+		for (const path of this.pendingClashes) {
+			const previous = this.lastFetchedRemoteShas[path];
+			if (Object.prototype.hasOwnProperty.call(this.lastFetchedRemoteShas, path) && previous !== undefined) {
+				baseline[path] = previous;
+			}
+		}
+		return baseline;
+	}
+
+	/**
 	 * Get remote changes since last sync.
 	 *
 	 * Uses RemoteGitHubVault's internal caching - vault will only fetch from GitHub
