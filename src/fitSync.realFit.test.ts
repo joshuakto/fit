@@ -4391,6 +4391,26 @@ describe('FitSync', () => {
 			return rules;
 		}
 
+		it('does not push a scope:"subset" edit over another device\'s mid-sync push of the same file (#453)', async () => {
+			// The subset lane pushes before the main push, and the main push expects the subset
+			// commit, so the subset push needs the same guard or neither push would catch the race.
+			const fitSync = createFitSync();
+			const rules = await givenSyncedSubsetAppearance(fitSync);
+			localVault.setFile('.obsidian/appearance.json', '{"theme":"light"}');
+			remoteVault.onceBeforeApplyChanges = () => remoteVault.pushFromOtherDevice('.obsidian/appearance.json', '{"theme":"sepia"}');
+
+			const result = await fitSync.sync(createMockNotice() as any);
+
+			expect(result).toEqual({
+				success: false,
+				error: expect.objectContaining({ type: 'remote_changed' }),
+			});
+			expect(remoteVault.getAllFilesAsRaw()).toEqual({
+				[FITATTRIBUTES_PATH]: rules,                     // untouched
+				'.obsidian/appearance.json': '{"theme":"sepia"}', // the other device's push, not overwritten
+			});
+		});
+
 		it('a baselined subset file whose local read fails is left alone this sync, not deleted from the remote', async () => {
 			const fitSync = createFitSync();
 			const rules = await givenSyncedSubsetAppearance(fitSync);

@@ -432,6 +432,18 @@ export default class FitPlugin extends Plugin {
 				],
 			})) as typeof outcome.result.changeGroups;
 			outcome = { ...outcome, result: { ...outcome.result, changeGroups: combined } };
+		} else if (outcome.status !== 'success' && this.settings.notifyChanges &&
+			earlierGroups.some(g => g.changes.length > 0)) {
+			// Earlier rounds already pushed and pulled: report them even though the last round failed.
+			const headings = [...new Set(earlierGroups.map(g => g.heading))];
+			showFileChanges(
+				headings.map(heading => ({
+					heading,
+					changes: earlierGroups.filter(g => g.heading === heading).flatMap(g => g.changes),
+				})) as Parameters<typeof showFileChanges>[0],
+				undefined,
+				this.settings.fileChangesNoticeDurationSec * 1000
+			);
 		}
 		return outcome;
 	}

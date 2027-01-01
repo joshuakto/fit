@@ -236,7 +236,8 @@ export class FitSync implements IFitSync {
 	private async syncSubsetScopePaths(
 		remoteTreeSha: FileStates,
 		remoteFitAttributes: FitAttributesFile,
-		previouslyPendingClashPaths: Set<string>
+		previouslyPendingClashPaths: Set<string>,
+		remoteCommitSha: CommitSha
 	): Promise<{
 		localOps: FileChange[]; remoteOps: FileChange[]; clashes: FileClash[];
 		commitSha?: CommitSha;
@@ -382,7 +383,12 @@ export class FitSync implements IFitSync {
 
 		let commitSha: CommitSha | undefined;
 		if (pushes.length > 0 || deletions.length > 0) {
-			const result = await this.fit.remoteVault.applyChanges(pushes, deletions, { clashPaths: new Set() });
+			// Pinned like the main push (#453): the main push then expects this commit, so an
+			// unguarded push here would build on another device's commit and let the main one through.
+			const result = await this.fit.remoteVault.applyChanges(pushes, deletions, {
+				clashPaths: new Set(),
+				expectedParentCommitSha: remoteCommitSha,
+			});
 			commitSha = result.commitSha;
 			for (const { path } of pushes) {
 				const newSha = result.newState[path];
@@ -1695,7 +1701,7 @@ export class FitSync implements IFitSync {
 			// would just be re-askable once remote's rule is known, not baked into an
 			// already-produced list from a scan that ran before that rule existed.
 			const remoteFitAttributes = await this.resolveRemoteFitAttributes(remoteTreeSha);
-			const subsetScopeResult = await this.syncSubsetScopePaths(remoteTreeSha, remoteFitAttributes, previouslyPendingClashPaths);
+			const subsetScopeResult = await this.syncSubsetScopePaths(remoteTreeSha, remoteFitAttributes, previouslyPendingClashPaths, remoteCommitSha);
 			const subsetScopeHandledPaths = new Set(subsetScopeResult.handledPaths);
 
 			// localChanges is pre-filtered by getLocalChanges() (shouldTrackState + shouldSyncPath).

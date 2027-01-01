@@ -104,6 +104,9 @@ export type ApplyChangesOptions = {
 	expectedParentCommitSha?: CommitSha;
 };
 
+/** Sync-time remote pushes must say which commit they build on, so none can skip the #453 check. */
+export type RemoteApplyChangesOptions = ApplyChangesOptions & { expectedParentCommitSha: CommitSha };
+
 // ===== Vault Error Types =====
 
 export type VaultErrorType =
@@ -308,4 +311,11 @@ export interface IRemoteVault extends IVault<"remote"> {
 
 	/** Replace the remote tree with an empty commit; null if it was already empty */
 	clear(): Promise<LocalStores | null>;
+
+	/** As IVault.applyChanges, but `expectedParentCommitSha` is required (see ApplyChangesOptions). */
+	applyChanges(
+		filesToWrite: Array<{path: string, content: FileContent}>,
+		filesToDelete: Array<string>,
+		options: RemoteApplyChangesOptions
+	): Promise<ApplyChangesResult<"remote">>;
 }

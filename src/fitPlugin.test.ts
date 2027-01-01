@@ -781,6 +781,24 @@ describe('FitPlugin follow-up syncs', () => {
 		expect(stub.sync).toHaveBeenCalledTimes(2);
 	});
 
+	it('still reports an earlier round\'s changes when the follow-up sync fails', async () => {
+		const { plugin, stub } = makeFollowUpPlugin();
+		plugin.settings = { ...plugin.settings, notifyChanges: true, fileChangesNoticeDurationSec: 30 };
+		stub.sync
+			.mockResolvedValueOnce({
+				...ok,
+				changeGroups: [{ heading: 'Local file updates:', changes: [{ path: 'note.md', type: 'MODIFIED' }] }],
+				pendingPush: ['note.md'],
+			})
+			.mockResolvedValueOnce({ success: false, error: { type: 'network', message: 'offline' } });
+		NoticeCtor.mockClear();
+
+		await plugin.triggerManualSync();
+
+		// The file-changes notice (empty message, configured duration) for the first round.
+		expect(NoticeCtor).toHaveBeenCalledWith('', 30000);
+	});
+
 	it('stops after a bounded number of follow-ups', async () => {
 		const { plugin, stub } = makeFollowUpPlugin();
 		stub.sync.mockResolvedValue(remoteMoved);
