@@ -748,6 +748,68 @@ describe('FitPlugin sync-on-save trigger', () => {
 	});
 });
 
+describe('FitPlugin follow-up syncs', () => {
+	function makeFollowUpPlugin() {
+		const plugin = makePlugin();
+		plugin.settings = {
+			...DEFAULT_SETTINGS,
+			pat: 'token', owner: 'alice', repo: 'notes', branch: 'main',
+			notifyChanges: false, notifyConflicts: false,
+		};
+		plugin.fit = { loadLocalStore: vi.fn(), loadSettings: vi.fn() } as any;
+		plugin.fitSyncRibbonIconEl = { addClass: vi.fn(), removeClass: vi.fn() } as any;
+		return { plugin, stub: plugin.fitSync as unknown as StubFitSync };
+	}
+	const ok = { success: true, changeGroups: [], clash: [] };
+	const remoteMoved = { success: false, error: { type: 'remote_changed', message: 'moved' } };
+
+	it('retries straight away when another device pushed during the sync (#453)', async () => {
+		const { plugin, stub } = makeFollowUpPlugin();
+		stub.sync.mockResolvedValueOnce(remoteMoved).mockResolvedValueOnce(ok);
+
+		await plugin.triggerManualSync();
+
+		expect(stub.sync).toHaveBeenCalledTimes(2);
+	});
+
+	it('runs one more sync to push an auto-merge written locally', async () => {
+		const { plugin, stub } = makeFollowUpPlugin();
+		stub.sync.mockResolvedValueOnce({ ...ok, pendingPush: ['note.md'] }).mockResolvedValueOnce(ok);
+
+		await plugin.triggerManualSync();
+
+		expect(stub.sync).toHaveBeenCalledTimes(2);
+	});
+
+	it('still reports an earlier round\'s changes when the follow-up sync fails', async () => {
+		const { plugin, stub } = makeFollowUpPlugin();
+		plugin.settings = { ...plugin.settings, notifyChanges: true, fileChangesNoticeDurationSec: 30 };
+		stub.sync
+			.mockResolvedValueOnce({
+				...ok,
+				changeGroups: [{ heading: 'Local file updates:', changes: [{ path: 'note.md', type: 'MODIFIED' }] }],
+				pendingPush: ['note.md'],
+			})
+			.mockResolvedValueOnce({ success: false, error: { type: 'network', message: 'offline' } });
+		NoticeCtor.mockClear();
+
+		await plugin.triggerManualSync();
+
+		// The file-changes notice (empty message, configured duration) for the first round.
+		expect(NoticeCtor).toHaveBeenCalledWith('', 30000);
+	});
+
+	it('stops after a bounded number of follow-ups', async () => {
+		const { plugin, stub } = makeFollowUpPlugin();
+		stub.sync.mockResolvedValue(remoteMoved);
+
+		await plugin.triggerManualSync();
+
+		// The first sync plus MAX_FOLLOW_UP_SYNCS (2) retries.
+		expect(stub.sync).toHaveBeenCalledTimes(3);
+	});
+});
+
 describe('FitPlugin sync-on-open trigger', () => {
 	// One-shot full sync at app launch when the user opted in. Mirrors
 	// handleAutoSyncTimer's guard structure (independent of the autoSync

@@ -99,6 +99,14 @@ export type ApplyChangesResult<T extends VaultCategory> =
 		userWarning?: string;
 	} & ApplyChangesResultMap[T];
 
+export type ApplyChangesOptions = {
+	clashPaths?: Set<string>;
+	expectedParentCommitSha?: CommitSha;
+};
+
+/** Sync-time remote pushes must say which commit they build on, so none can skip the #453 check. */
+export type RemoteApplyChangesOptions = ApplyChangesOptions & { expectedParentCommitSha: CommitSha };
+
 // ===== Vault Error Types =====
 
 export type VaultErrorType =
@@ -106,6 +114,7 @@ export type VaultErrorType =
   | 'remote_not_found'  // Remote repository, branch, or access issues (404)
   | 'authentication'    // Authentication/authorization failures (401, 403)
   | 'remote_too_large'  // Remote file listing exceeds what GitHub returns in one response (truncated tree)
+  | 'remote_changed'    // Remote branch moved after the sync read it (another device pushed); safe to retry
   | 'filesystem';       // Local file system errors
 
 /**
@@ -163,6 +172,9 @@ export class VaultError extends Error {
 
 	/** Remote is too large to list in one request: GitHub truncated the recursive tree */
 	static remoteTooLarge = VaultError.create('remote_too_large');
+
+	/** Remote branch moved after the sync read it, so pushing would overwrite unseen changes (#453) */
+	static remoteChanged = VaultError.create('remote_changed');
 
 	/** Local file system error (EACCES, ENOENT, etc.) */
 	static filesystem = VaultError.create('filesystem');
@@ -248,12 +260,15 @@ export interface IVault<T extends VaultCategory> {
 	 * @param options.clashPaths - Set of paths that should be written as clash files.
 	 *   For LocalVault: writes to `_fit/{path}` but computes SHA for `{path}`.
 	 *   For RemoteVault: ignored (no clash concept on remote).
+	 * @param options.expectedParentCommitSha - RemoteVault only: the commit the sync read. If the
+	 *   branch has moved since, throws `VaultError.remoteChanged` instead of committing on top of
+	 *   changes the sync never saw (#453). LocalVault ignores it.
 	 * @returns Operations performed and vault-specific metadata (type determined by T)
 	 */
 	applyChanges(
 		filesToWrite: Array<{path: string, content: FileContent}>,
 		filesToDelete: Array<string>,
-		options?: { clashPaths?: Set<string> }
+		options?: ApplyChangesOptions
 	): Promise<ApplyChangesResult<T>>;
 
 	// ===== Metadata =====
@@ -296,4 +311,11 @@ export interface IRemoteVault extends IVault<"remote"> {
 
 	/** Replace the remote tree with an empty commit; null if it was already empty */
 	clear(): Promise<LocalStores | null>;
+
+	/** As IVault.applyChanges, but `expectedParentCommitSha` is required (see ApplyChangesOptions). */
+	applyChanges(
+		filesToWrite: Array<{path: string, content: FileContent}>,
+		filesToDelete: Array<string>,
+		options: RemoteApplyChangesOptions
+	): Promise<ApplyChangesResult<"remote">>;
 }

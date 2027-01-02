@@ -5,7 +5,7 @@
 import { vi } from 'vitest';
 import { TFile } from 'obsidian';
 import { TreeNode } from './remoteGitHubVault';
-import { ApplyChangesResult, IVault, VaultError, VaultReadResult } from './vault';
+import { ApplyChangesOptions, ApplyChangesResult, IVault, VaultError, VaultReadResult } from './vault';
 import { FileChange, FileStates } from "./util/changeTracking";
 import { FileContent, Base64Content, PlainTextContent } from './util/contentEncoding';
 import { FilePath, isUnderAnyPrefix } from './util/filePath';
@@ -1039,6 +1039,14 @@ export class FakeRemoteVault implements IVault<"remote"> {
 	}
 
 	/**
+	 * Simulate another device's push: write the file and move the branch to a new commit.
+	 */
+	async pushFromOtherDevice(path: string, content: string): Promise<void> {
+		await this.setFile(path, content);
+		this.commitSha = `other-device-${path}-${content.length}` as CommitSha;
+	}
+
+	/**
 	 * Get current commit SHA (for test assertions).
 	 */
 	getCommitSha(): CommitSha {
@@ -1121,12 +1129,19 @@ export class FakeRemoteVault implements IVault<"remote"> {
 	async applyChanges(
 		filesToWrite: Array<{path: string, content: FileContent}>,
 		filesToDelete: Array<string>,
-		_options?: { clashPaths?: Set<string> }
+		options?: ApplyChangesOptions
 	): Promise<ApplyChangesResult<"remote">> {
 		this.throwPendingFailure('any');
 		const beforeApply = this.onceBeforeApplyChanges;
 		this.onceBeforeApplyChanges = undefined;
 		await beforeApply?.();
+
+		// Mirrors RemoteGitHubVault: refuse to build on a commit the caller never read.
+		const expected = options?.expectedParentCommitSha;
+		const hasChanges = filesToWrite.length > 0 || filesToDelete.length > 0;
+		if (expected && hasChanges && expected !== this.commitSha) {
+			throw VaultError.remoteChanged('Another device pushed while this sync was running');
+		}
 
 		const changes: FileChange[] = [];
 		const skippedPaths: string[] = [];

@@ -2890,25 +2890,66 @@ describe('FitSync', () => {
 	});
 
 	describe('Remote file added by another device between fetch and push', () => {
-		it('pulls the file on the next sync instead of recording it as already fetched', async () => {
+		it('pulls a file another device added mid-sync on the retry', async () => {
 			const fitSync = createFitSync();
 			await localVault.setFile('a.md', 'a');
 			await remoteVault.setFile('a.md', 'a');
 			await syncAndHandleResult(fitSync, createMockNotice());
 
-			// Local edit forces a push. Right as the push starts, another device lands Now.md
-			// on the remote, after this sync already fetched the remote tree.
+			// Local edit forces a push. Right as the push starts, another device pushes Now.md,
+			// after this sync already fetched the remote tree.
 			await localVault.setFile('a.md', 'a edited');
-			remoteVault.onceBeforeApplyChanges = () => remoteVault.setFile('Now.md', 'from other device');
+			remoteVault.onceBeforeApplyChanges = () => remoteVault.pushFromOtherDevice('Now.md', 'from other device');
+			const first = await fitSync.sync(createMockNotice() as any);
+			expect(first).toEqual({ success: false, error: expect.objectContaining({ type: 'remote_changed' }) });
+
 			await syncAndHandleResult(fitSync, createMockNotice());
 
-			// The push must not mark Now.md as fetched: it was never pulled.
-			expect(localStoreState.lastFetchedRemoteShas['Now.md']).toBeUndefined();
+			expect(localVault.getAllFilesAsRaw()).toEqual({
+				'Now.md': 'from other device', // Pulled by the retry
+				'a.md': 'a edited',            // This device's edit
+			});
+			expect(remoteVault.getAllFilesAsRaw()).toEqual({
+				'Now.md': 'from other device', // The other device's push, kept
+				'a.md': 'a edited',            // Pushed by the retry
+			});
+		});
+	});
 
-			// The next sync pulls it.
+	describe('Another device pushes the same file mid-sync (#453)', () => {
+		it('does not overwrite the other device\'s edit; the retry merges both', async () => {
+			const fitSync = createFitSync();
+			await localVault.setFile('b.md', 'base');
+			await remoteVault.setFile('b.md', 'base');
 			await syncAndHandleResult(fitSync, createMockNotice());
-			expect(await localVault.readFromSource()).toMatchObject({ state: expect.objectContaining({ 'Now.md': expect.any(String) }) });
-			expect(localStoreState.localShas['Now.md']).toBeDefined();
+
+			// This device edits b.md; right as it pushes, another device pushes its own b.md edit.
+			await localVault.setFile('b.md', 'base\nmine');
+			remoteVault.onceBeforeApplyChanges = () => remoteVault.pushFromOtherDevice('b.md', 'theirs\nbase');
+			const first = await fitSync.sync(createMockNotice() as any);
+
+			expect(first).toEqual({
+				success: false,
+				error: expect.objectContaining({ type: 'remote_changed' }),
+			});
+			expect(remoteVault.getAllFilesAsRaw()).toEqual({
+				'b.md': 'theirs\nbase', // The other device's push, not overwritten
+			});
+			expect(localVault.getAllFilesAsRaw()).toEqual({
+				'b.md': 'base\nmine', // This device's edit, still unpushed
+			});
+
+			// The retry sees both edits: they touch different lines, so they merge locally,
+			// and the sync after that pushes the merge. Neither edit is lost.
+			const second = await fitSync.sync(createMockNotice() as any);
+			expect(second).toEqual(expect.objectContaining({ success: true, pendingPush: ['b.md'] }));
+			expect(localVault.getAllFilesAsRaw()).toEqual({
+				'b.md': 'theirs\nbase\nmine', // Merged: their first line plus my last line
+			});
+			await syncAndHandleResult(fitSync, createMockNotice());
+			expect(remoteVault.getAllFilesAsRaw()).toEqual({
+				'b.md': 'theirs\nbase\nmine', // The merge reached the remote
+			});
 		});
 	});
 
@@ -3767,6 +3808,24 @@ describe('FitSync', () => {
 			expect(merged.nodes.map((n: any) => n.id)).toEqual(expect.arrayContaining(['a', 'local', 'remote']));
 		});
 
+		it('pushes the merged canvas to the remote on the next sync', async () => {
+			const fitSync = createFitSync();
+			await setupSyncedCanvas(fitSync, canvasJson([node('a')]));
+
+			localVault.setFile('board.canvas', canvasJson([node('a'), node('local')]));
+			await remoteVault.setFile('board.canvas', canvasJson([node('a'), node('remote')]));
+
+			const first = await fitSync.sync(createMockNotice() as any);
+			expect(first).toEqual(expect.objectContaining({ success: true, pendingPush: ['board.canvas'] }));
+			await syncAndHandleResult(fitSync, createMockNotice());
+
+			const local = localVault.getAllFilesAsRaw();
+			expect(JSON.parse(local['board.canvas']).nodes.map((n: any) => n.id)).toEqual(
+				expect.arrayContaining(['a', 'local', 'remote']));
+			// Both sides hold the same merged canvas and nothing else.
+			expect(remoteVault.getAllFilesAsRaw()).toEqual(local);
+		});
+
 		it('auto-merged canvas not added to pendingClashes', async () => {
 			const fitSync = createFitSync();
 			const base = canvasJson([node('a')]);
@@ -4335,6 +4394,26 @@ describe('FitSync', () => {
 			await syncWithNotice(fitSync);
 			return rules;
 		}
+
+		it('does not push a scope:"subset" edit over another device\'s mid-sync push of the same file (#453)', async () => {
+			// The subset lane pushes before the main push, and the main push expects the subset
+			// commit, so the subset push needs the same guard or neither push would catch the race.
+			const fitSync = createFitSync();
+			const rules = await givenSyncedSubsetAppearance(fitSync);
+			localVault.setFile('.obsidian/appearance.json', '{"theme":"light"}');
+			remoteVault.onceBeforeApplyChanges = () => remoteVault.pushFromOtherDevice('.obsidian/appearance.json', '{"theme":"sepia"}');
+
+			const result = await fitSync.sync(createMockNotice() as any);
+
+			expect(result).toEqual({
+				success: false,
+				error: expect.objectContaining({ type: 'remote_changed' }),
+			});
+			expect(remoteVault.getAllFilesAsRaw()).toEqual({
+				[FITATTRIBUTES_PATH]: rules,                     // untouched
+				'.obsidian/appearance.json': '{"theme":"sepia"}', // the other device's push, not overwritten
+			});
+		});
 
 		it('a baselined subset file whose local read fails is left alone this sync, not deleted from the remote', async () => {
 			const fitSync = createFitSync();
@@ -5160,6 +5239,26 @@ describe('FitSync', () => {
 			const files = localVault.getAllFilesAsRaw();
 			expect(files).not.toHaveProperty('_fit/note.md');
 			expect(files['note.md']).toBe('line1\nline2-local\nline3\nline4-remote\nline5\n');
+		});
+
+		it('pushes the merged note to the remote, so both sides end up identical', async () => {
+			const fitSync = createFitSync();
+			await setupSyncedNote(fitSync, 'line1\nline2\nline3\nline4\nline5\n');
+
+			localVault.setFile('note.md', 'line1\nline2-local\nline3\nline4\nline5\n');
+			await remoteVault.setFile('note.md', 'line1\nline2\nline3\nline4-remote\nline5\n');
+
+			const first = await fitSync.sync(createMockNotice() as any);
+			expect(first).toEqual(expect.objectContaining({ success: true, pendingPush: ['note.md'] }));
+			await syncAndHandleResult(fitSync, createMockNotice());
+
+			const merged = 'line1\nline2-local\nline3\nline4-remote\nline5\n';
+			expect(localVault.getAllFilesAsRaw()).toEqual({
+				'note.md': merged, // Merged locally by the first sync
+			});
+			expect(remoteVault.getAllFilesAsRaw()).toEqual({
+				'note.md': merged, // Pushed by the second sync
+			});
 		});
 
 		it('merges a mid-list insertion on one side with an edit elsewhere on the other side', async () => {
