@@ -27,6 +27,12 @@ type SyncOutcome =
 	| { status: 'error'; error: { type: string; message: string; details?: Record<string, unknown> } }
 	| { status: 'not-configured' };
 
+// Sync on resume is skipped when the last sync attempt is more recent than this.
+const RESUME_SYNC_MIN_GAP_MS = 60000;
+const STATUS_BAR_REFRESH_MS = 30000;
+
+type SyncStatus = 'idle' | 'syncing' | 'error' | 'conflicts';
+
 
 /**
  * FIT Plugin - Obsidian integration layer for sync engine.
@@ -48,11 +54,6 @@ type SyncOutcome =
  * @see Fit - Data access layer for local/remote storage
  */
 const SAVE_SYNC_DEBOUNCE_MS = 30000;
-// Sync on resume is skipped when the last sync is more recent than this.
-const RESUME_SYNC_MIN_GAP_MS = 60000;
-const STATUS_BAR_REFRESH_MS = 30000;
-
-type SyncStatus = 'idle' | 'syncing' | 'error' | 'conflicts';
 
 export default class FitPlugin extends Plugin {
 	// Assigned in onload(), which Obsidian runs before anything else uses the plugin.
