@@ -850,12 +850,13 @@ describe('FitPlugin sync-on-resume trigger', () => {
 		expect((plugin as any).currentSyncNotice).toBeNull();
 	});
 
-	it('skips when auto sync is off or the trigger is disabled', () => {
-		for (const override of [{ autoSync: 'off' as const }, { syncOnResume: false }]) {
-			const { plugin, stub } = makeResumePlugin(override, 0);
-			plugin.handleResume();
-			expect(stub.sync).not.toHaveBeenCalled();
-		}
+	it.each([
+		['auto sync is off', { autoSync: 'off' as const }],
+		['the trigger is disabled', { syncOnResume: false }],
+	])('skips when %s', (_label, override) => {
+		const { plugin, stub } = makeResumePlugin(override, 0);
+		plugin.handleResume();
+		expect(stub.sync).not.toHaveBeenCalled();
 	});
 });
 
