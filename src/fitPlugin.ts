@@ -234,6 +234,53 @@ export default class FitPlugin extends Plugin {
 		}
 	}
 
+	/**
+	 * Runs a sync, then up to MAX_FOLLOW_UP_SYNCS more while the last one left work behind,
+	 * so a single click (or timer tick) ends with both sides identical:
+	 * - `remote_changed`: another device pushed while this sync ran, and the push was refused
+	 *   rather than overwrite it (#453). The retry pulls their change and pushes or merges ours.
+	 * - `pendingPush`: an auto-merge was written locally after this sync's push step.
+	 * Change lists from every round are combined so the user sees everything that happened.
+	 */
+	private async executeSyncWithFollowUps(triggerType: 'manual' | 'auto'): Promise<SyncOutcome> {
+		let outcome = await this.executeSync(triggerType);
+		const earlierGroups: Array<{ heading: string, changes: Array<{ path: string, type: string }> }> = [];
+
+		for (let round = 1; round <= MAX_FOLLOW_UP_SYNCS; round++) {
+			const remoteMoved = outcome.status === 'error' && outcome.error.type === 'remote_changed';
+			const pendingPush = outcome.status === 'success' ? outcome.result.pendingPush ?? [] : [];
+			if (!remoteMoved && pendingPush.length === 0) break;
+
+			fitLogger.log('[Plugin] Running follow-up sync', { round, remoteMoved, pendingPush });
+			if (outcome.status === 'success') earlierGroups.push(...outcome.result.changeGroups);
+			outcome = await this.executeSync(triggerType);
+		}
+
+		if (outcome.status === 'success' && earlierGroups.length > 0) {
+			const combined = outcome.result.changeGroups.map(group => ({
+				heading: group.heading,
+				changes: [
+					...earlierGroups.filter(g => g.heading === group.heading).flatMap(g => g.changes),
+					...group.changes,
+				],
+			})) as typeof outcome.result.changeGroups;
+			outcome = { ...outcome, result: { ...outcome.result, changeGroups: combined } };
+		} else if (outcome.status !== 'success' && this.settings.notifyChanges &&
+			earlierGroups.some(g => g.changes.length > 0)) {
+			// Earlier rounds already pushed and pulled: report them even though the last round failed.
+			const headings = [...new Set(earlierGroups.map(g => g.heading))];
+			showFileChanges(
+				headings.map(heading => ({
+					heading,
+					changes: earlierGroups.filter(g => g.heading === heading).flatMap(g => g.changes),
+				})) as Parameters<typeof showFileChanges>[0],
+				undefined,
+				this.settings.fileChangesNoticeDurationSec * 1000
+			);
+		}
+		return outcome;
+	}
+
 	// ============================================================================
 	// UI LIFECYCLE MANAGEMENT
 	// ============================================================================
@@ -399,53 +446,6 @@ export default class FitPlugin extends Plugin {
 				this.onSyncError(triggerType);
 				break;
 		}
-	}
-
-	/**
-	 * Runs a sync, then up to MAX_FOLLOW_UP_SYNCS more while the last one left work behind,
-	 * so a single click (or timer tick) ends with both sides identical:
-	 * - `remote_changed`: another device pushed while this sync ran, and the push was refused
-	 *   rather than overwrite it (#453). The retry pulls their change and pushes or merges ours.
-	 * - `pendingPush`: an auto-merge was written locally after this sync's push step.
-	 * Change lists from every round are combined so the user sees everything that happened.
-	 */
-	private async executeSyncWithFollowUps(triggerType: 'manual' | 'auto'): Promise<SyncOutcome> {
-		let outcome = await this.executeSync(triggerType);
-		const earlierGroups: Array<{ heading: string, changes: Array<{ path: string, type: string }> }> = [];
-
-		for (let round = 1; round <= MAX_FOLLOW_UP_SYNCS; round++) {
-			const remoteMoved = outcome.status === 'error' && outcome.error.type === 'remote_changed';
-			const pendingPush = outcome.status === 'success' ? outcome.result.pendingPush ?? [] : [];
-			if (!remoteMoved && pendingPush.length === 0) break;
-
-			fitLogger.log('[Plugin] Running follow-up sync', { round, remoteMoved, pendingPush });
-			if (outcome.status === 'success') earlierGroups.push(...outcome.result.changeGroups);
-			outcome = await this.executeSync(triggerType);
-		}
-
-		if (outcome.status === 'success' && earlierGroups.length > 0) {
-			const combined = outcome.result.changeGroups.map(group => ({
-				heading: group.heading,
-				changes: [
-					...earlierGroups.filter(g => g.heading === group.heading).flatMap(g => g.changes),
-					...group.changes,
-				],
-			})) as typeof outcome.result.changeGroups;
-			outcome = { ...outcome, result: { ...outcome.result, changeGroups: combined } };
-		} else if (outcome.status !== 'success' && this.settings.notifyChanges &&
-			earlierGroups.some(g => g.changes.length > 0)) {
-			// Earlier rounds already pushed and pulled: report them even though the last round failed.
-			const headings = [...new Set(earlierGroups.map(g => g.heading))];
-			showFileChanges(
-				headings.map(heading => ({
-					heading,
-					changes: earlierGroups.filter(g => g.heading === heading).flatMap(g => g.changes),
-				})) as Parameters<typeof showFileChanges>[0],
-				undefined,
-				this.settings.fileChangesNoticeDurationSec * 1000
-			);
-		}
-		return outcome;
 	}
 
 	// ============================================================================
