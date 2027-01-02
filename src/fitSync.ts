@@ -383,6 +383,8 @@ export class FitSync implements IFitSync {
 
 		let commitSha: CommitSha | undefined;
 		if (pushes.length > 0 || deletions.length > 0) {
+			// TODO: if this push fails, the local writes and `_fit/` previews above stay,
+			// and `pendingClashes` isn't rolled back.
 			// Pinned like the main push (#453): the main push then expects this commit, so an
 			// unguarded push here would build on another device's commit and let the main one through.
 			const result = await this.fit.remoteVault.applyChanges(pushes, deletions, {

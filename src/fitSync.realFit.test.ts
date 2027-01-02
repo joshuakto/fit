@@ -2890,25 +2890,29 @@ describe('FitSync', () => {
 	});
 
 	describe('Remote file added by another device between fetch and push', () => {
-		it('pulls the file on the next sync instead of recording it as already fetched', async () => {
+		it('pulls a file another device added mid-sync on the retry', async () => {
 			const fitSync = createFitSync();
 			await localVault.setFile('a.md', 'a');
 			await remoteVault.setFile('a.md', 'a');
 			await syncAndHandleResult(fitSync, createMockNotice());
 
-			// Local edit forces a push. Right as the push starts, another device lands Now.md
-			// on the remote, after this sync already fetched the remote tree.
+			// Local edit forces a push. Right as the push starts, another device pushes Now.md,
+			// after this sync already fetched the remote tree.
 			await localVault.setFile('a.md', 'a edited');
-			remoteVault.onceBeforeApplyChanges = () => remoteVault.setFile('Now.md', 'from other device');
+			remoteVault.onceBeforeApplyChanges = () => remoteVault.pushFromOtherDevice('Now.md', 'from other device');
+			const first = await fitSync.sync(createMockNotice() as any);
+			expect(first).toEqual({ success: false, error: expect.objectContaining({ type: 'remote_changed' }) });
+
 			await syncAndHandleResult(fitSync, createMockNotice());
 
-			// The push must not mark Now.md as fetched: it was never pulled.
-			expect(localStoreState.lastFetchedRemoteShas['Now.md']).toBeUndefined();
-
-			// The next sync pulls it.
-			await syncAndHandleResult(fitSync, createMockNotice());
-			expect(await localVault.readFromSource()).toMatchObject({ state: expect.objectContaining({ 'Now.md': expect.any(String) }) });
-			expect(localStoreState.localShas['Now.md']).toBeDefined();
+			expect(localVault.getAllFilesAsRaw()).toEqual({
+				'Now.md': 'from other device', // Pulled by the retry
+				'a.md': 'a edited',            // This device's edit
+			});
+			expect(remoteVault.getAllFilesAsRaw()).toEqual({
+				'Now.md': 'from other device', // The other device's push, kept
+				'a.md': 'a edited',            // Pushed by the retry
+			});
 		});
 	});
 
