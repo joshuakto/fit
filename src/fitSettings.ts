@@ -27,6 +27,10 @@ export interface FitSettings {
 	// opt-in auto-sync triggers (#65); both off by default
 	syncOnSave: boolean
 	syncOnOpen: boolean
+	// sync when Obsidian returns to the foreground or the network comes back; off by default
+	syncOnResume: boolean
+	// sync button in each note's header (the ribbon is tucked away on mobile); off by default
+	showNoteSyncButton: boolean
 }
 
 export const DEFAULT_SETTINGS: FitSettings = {
@@ -48,4 +52,6 @@ export const DEFAULT_SETTINGS: FitSettings = {
 	syncHiddenFiles: true,
 	syncOnSave: false,
 	syncOnOpen: false,
+	syncOnResume: false,
+	showNoteSyncButton: false,
 };

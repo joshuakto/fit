@@ -196,6 +196,7 @@ Apply these manually when cutting stable, then clear the list. Add to this list 
 - **Retake the settings screenshot**: the current one predates 1.5 UI changes.
 - **Update GitHub Enterprise Server note** (Setup section): reword "GitHub Enterprise Server support is coming soon." to state it is supported.
 - **Clean up the v1.4 beta bug section** under Common Issues: stable is past 1.4, so drop the "update to v1.4 stable when available" advice.
+- **Describe the new sync controls**: the opt-in "Sync on resume" and "Sync button in note header" settings (useful on mobile, where the ribbon is in the side menu and background timers are paused), the desktop status bar entry (last sync / syncing / failed / conflict count, click to sync), and that a manual sync requested during a running sync is queued.
 
 ---
 

@@ -740,11 +740,123 @@ describe('FitPlugin sync-on-save trigger', () => {
 	it('registerVaultEvents subscribes the save handler to vault modify events', () => {
 		const plugin = makeSaveTriggerPlugin({ syncOnSave: true });
 		plugin.app.vault = { on: vi.fn().mockReturnValue({}) } as any;
+		(plugin.app as any).workspace = { on: vi.fn().mockReturnValue({}) };
 
 		(plugin as any).registerVaultEvents();
 
 		expect(plugin.app.vault.on).toHaveBeenCalledWith('modify', expect.any(Function));
-		expect(plugin.registerEvent).toHaveBeenCalledTimes(1);
+		expect((plugin.app as any).workspace.on).toHaveBeenCalledWith('layout-change', expect.any(Function));
+		expect(plugin.registerDomEvent).toHaveBeenCalledWith(document, 'visibilitychange', expect.any(Function));
+		expect(plugin.registerDomEvent).toHaveBeenCalledWith(window, 'online', expect.any(Function));
+	});
+});
+
+describe('FitPlugin queued manual sync', () => {
+	function makeQueuePlugin() {
+		const plugin = makePlugin();
+		plugin.settings = {
+			...DEFAULT_SETTINGS,
+			pat: 'token', owner: 'alice', repo: 'notes', branch: 'main',
+			notifyChanges: false, notifyConflicts: false,
+		};
+		plugin.fit = { loadLocalStore: vi.fn(), loadSettings: vi.fn() } as any;
+		plugin.fitSyncRibbonIconEl = { addClass: vi.fn(), removeClass: vi.fn() } as any;
+		return { plugin, stub: plugin.fitSync as unknown as StubFitSync };
+	}
+	const ok = { success: true, changeGroups: [], clash: [] };
+
+	it('queues a manual sync requested while one is running, and runs it when that one finishes', async () => {
+		const { plugin, stub } = makeQueuePlugin();
+		// Hold the first sync open so the second request really arrives while it runs.
+		let finishFirstSync!: () => void;
+		stub.sync.mockImplementationOnce(() => {
+			stub.isActive = true;
+			return new Promise(resolve => {
+				finishFirstSync = () => { stub.isActive = false; resolve(ok); };
+			});
+		});
+		stub.sync.mockResolvedValue(ok);
+
+		const first = plugin.triggerManualSync();
+		await vi.waitFor(() => expect(stub.sync).toHaveBeenCalledTimes(1));
+		await plugin.triggerManualSync(); // queued, not dropped
+		expect(stub.sync).toHaveBeenCalledTimes(1);
+
+		finishFirstSync();
+		await first;
+		await vi.waitFor(() => expect(stub.sync).toHaveBeenCalledTimes(2));
+	});
+
+	it('leaves the status as syncing when a request loses the race to a running sync', async () => {
+		const { plugin, stub } = makeQueuePlugin();
+		stub.sync.mockImplementationOnce(async () => {
+			stub.isActive = true; // another trigger claimed sync() first and is still running
+			return { success: false, error: { type: 'already-syncing', message: 'busy' } };
+		});
+
+		await (plugin as any).executeSyncWithUICoordination('auto');
+
+		expect((plugin as any).syncStatus).toBe('syncing');
+	});
+});
+
+describe('FitPlugin sync-on-resume trigger', () => {
+	function makeResumePlugin(settingsOverride: Partial<typeof DEFAULT_SETTINGS> = {}, lastSyncedAt?: number) {
+		const plugin = makePlugin();
+		plugin.settings = {
+			...DEFAULT_SETTINGS,
+			pat: 'token', owner: 'alice', repo: 'notes', branch: 'main',
+			autoSync: 'on', syncOnResume: true, notifyChanges: false, notifyConflicts: false,
+			...settingsOverride,
+		};
+		plugin.localStore = { ...plugin.localStore, lastSyncedAt };
+		plugin.fit = { loadLocalStore: vi.fn(), loadSettings: vi.fn() } as any;
+		plugin.fitSyncRibbonIconEl = { addClass: vi.fn(), removeClass: vi.fn() } as any;
+		(plugin.fitSync as unknown as StubFitSync).sync.mockResolvedValue({ success: true, changeGroups: [], clash: [] });
+		return { plugin, stub: plugin.fitSync as unknown as StubFitSync };
+	}
+
+	it('syncs when the app returns to the foreground after a while', async () => {
+		const { plugin, stub } = makeResumePlugin({}, Date.now() - 5 * 60000);
+		plugin.handleResume();
+		await vi.waitFor(() => expect(stub.sync).toHaveBeenCalledWith(expect.anything(), { isAutoSync: true }));
+	});
+
+	it('skips when the last sync was moments ago', () => {
+		const { plugin, stub } = makeResumePlugin({}, Date.now() - 5000);
+		plugin.handleResume();
+		expect(stub.sync).not.toHaveBeenCalled();
+	});
+
+	it('skips when the last attempt was moments ago, even if it failed', async () => {
+		const { plugin, stub } = makeResumePlugin({}, Date.now() - 5 * 60000);
+		stub.sync.mockResolvedValue({ success: false, error: { type: 'network', message: 'offline' } });
+
+		plugin.handleResume();
+		await vi.waitFor(() => expect(stub.sync).toHaveBeenCalledTimes(1));
+		await vi.waitFor(() => expect((plugin as any).activeSyncRequests).toBe(0));
+		plugin.handleResume(); // the next app switch, seconds later
+		await new Promise(resolve => setTimeout(resolve, 50)); // a started sync reaches stub.sync by then
+
+		// No second attempt within the minute (#456).
+		expect(stub.sync).toHaveBeenCalledTimes(1);
+	});
+
+	it('skips when the plugin is not configured, leaving no sync notice behind', () => {
+		const { plugin, stub } = makeResumePlugin({ pat: '' }, 0);
+		(plugin.app as any).setting = { open: vi.fn(), openTabById: vi.fn() };
+		plugin.handleResume();
+		expect(stub.sync).not.toHaveBeenCalled();
+		expect((plugin as any).currentSyncNotice).toBeNull();
+	});
+
+	it.each([
+		['auto sync is off', { autoSync: 'off' as const }],
+		['the trigger is disabled', { syncOnResume: false }],
+	])('skips when %s', (_label, override) => {
+		const { plugin, stub } = makeResumePlugin(override, 0);
+		plugin.handleResume();
+		expect(stub.sync).not.toHaveBeenCalled();
 	});
 });
 

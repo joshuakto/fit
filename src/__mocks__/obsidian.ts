@@ -431,3 +431,9 @@ export abstract class AbstractInputSuggest<T> {
 		return this;
 	}
 }
+
+export class ItemView {
+	addAction = vi.fn(() => document.createElement('div'));
+}
+
+export function setIcon(_el: HTMLElement, _icon: string): void {}
